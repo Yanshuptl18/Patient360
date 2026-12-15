@@ -1,7 +1,7 @@
 # Test Results
 
 **Run date:** 2026-12-15
-**Revision:** `codex/patient360-single-production` (local changes before commit)
+**Revision:** `f5f9e2d` on `codex/patient360-single-production`
 
 ## Local checks
 
@@ -22,7 +22,7 @@
 | PostgreSQL/Qdrant live connectivity | **FAIL** | Render health reports SQLite and embedded Qdrant; provider connectivity is not established. |
 | Production end-to-end workflows | **NOT TESTED** | No production accounts/documents were created. Live auth, upload/OCR, ingestion, retrieval, citations, persistence, and user isolation remain unverified. |
 | Docker image build | **NOT TESTED** | Compose config parse only. |
-| GitHub Actions on repair commit | **PENDING** | Recheck after push. |
+| GitHub Actions on repair commit | **IN PROGRESS** | Run #27 started; Vercel `patient360` passed and Vercel `frontend` was pending at last check. |
 
 ## Coverage and limits
 

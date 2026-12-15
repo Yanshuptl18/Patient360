@@ -14,7 +14,7 @@
 | Qdrant | **FAIL** | Live detailed health reports embedded store with 0 vectors; Render logs show Qdrant connection refused. |
 | Durable storage | **FAIL** | Local path is under Render’s source/build directory; no persistent disk configured. |
 | Render deploy | **FAIL** | Latest deploy of `c5a9724` exited 1; previous revision remains live. |
-| Current branch local tests | **PASS** | See `TEST_RESULTS.md`; CI must be rechecked after repair commit push. |
+| Current branch local tests | **PASS** | See `TEST_RESULTS.md`; GitHub Actions run #27 is in progress. |
 | Production application workflows | **NOT TESTED** | No real or synthetic accounts/documents created due unsafe live service state. |
 | Google Cloud | **PASS (excluded)** | No Google Cloud deployment target or action used. |
 | Provider changes | **NOT PERFORMED** | No secrets, domains, plans, database, Qdrant, or deployment settings changed. |

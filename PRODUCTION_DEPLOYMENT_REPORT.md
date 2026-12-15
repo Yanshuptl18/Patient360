@@ -6,9 +6,9 @@
 ## GitHub
 
 - PR #1 is merged into `main` at `c5a972433905113bd3397158fd06881c1d3cdb29`.
-- PR #2 is open: [chore: audit and consolidate Patient360 production architecture](https://github.com/Yanshuptl18/Patient360/pull/2), base `main`, head `codex/patient360-single-production` at `b32822e` before the current repairs are committed.
-- Vercel statuses on PR #2 reported Ready for both `frontend` and `patient360` previews.
-- GitHub combined commit status showed both Vercel contexts passing. The GitHub connector returned no GitHub Actions workflow run for the PR head when checked; this must be rechecked after pushing the current repair commit.
+- PR #2 is open: [chore: audit and consolidate Patient360 production architecture](https://github.com/Yanshuptl18/Patient360/pull/2), base `main`, head `codex/patient360-single-production` at `f5f9e2d` (repair commit pushed).
+- Latest check: Vercel `patient360` passed; Vercel `frontend` was pending when checked.
+- GitHub Actions workflow run #27 was `in_progress`; Vercel `patient360` was `success` and `frontend` was `pending` when checked. Recheck before merge.
 - No main branch update or merge was performed.
 
 ## Hosting state
