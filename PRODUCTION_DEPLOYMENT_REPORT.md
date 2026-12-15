@@ -6,8 +6,8 @@
 ## GitHub
 
 - PR #1 is merged into `main` at `c5a972433905113bd3397158fd06881c1d3cdb29`.
-- PR #2 is open: [chore: audit and consolidate Patient360 production architecture](https://github.com/Yanshuptl18/Patient360/pull/2), base `main`, head `codex/patient360-single-production` at `89ce9e8` (Phase 3 repair commit pushed).
-- GitHub Actions run `49591097106` passed all four jobs on `89ce9e8`; both Vercel preview deployment statuses completed successfully. The exact-revision run is recorded in [TEST_RESULTS.md](TEST_RESULTS.md).
+- PR #2 is open: [chore: audit and consolidate Patient360 production architecture](https://github.com/Yanshuptl18/Patient360/pull/2), base `main`, head `codex/patient360-single-production` at `345f991` (Phase 3 repair and verification reports pushed).
+- GitHub Actions run `49591673897` passed all four jobs on `345f991`; both Vercel preview deployment statuses completed successfully. The backend changes are in `89ce9e8`; the later commit only updates audit results. The CI run is recorded in [TEST_RESULTS.md](TEST_RESULTS.md).
 - No main branch update or merge was performed.
 
 ## Hosting state
