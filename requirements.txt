@@ -24,6 +24,7 @@ rank-bm25>=0.2.2
 
 # PDF Ingestion
 PyMuPDF>=1.24.0
+pytesseract>=0.3.10,<0.4.0
 
 # Security, Auth & Rate Limiting
 PyJWT>=2.8.0

@@ -3,8 +3,8 @@
 | Check | Result | Details |
 |---|---|---|
 | `ruff check .` | PASS | All checks passed. |
-| `mypy backend` | PASS | No issues in 98 source files. |
-| `pytest -vv --tb=short` | PASS | 195 passed, 0 failed, 0 skipped, 0 errors in 22.03s. |
+| `mypy backend` | PASS | No issues in 97 source files after declaring pytesseract. |
+| `pytest -vv --tb=short` | PASS | 195 passed, 0 failed, 0 skipped, 0 errors in 20.54s after the CI fix. |
 | Isolated formerly hanging test | PASS | `tests/integration/test_agent_workflow.py::test_agent_workflow_full_lifecycle` passed in 1.03s outside the sandbox. |
 | Frontend `npm run type-check` | PASS | TypeScript completed successfully. |
 | Frontend `npm run test` | PASS | 7 files, 21 tests passed. |
@@ -13,4 +13,14 @@
 | Playwright against production | BLOCKED | Provider/service account access unavailable; no production workflow run. |
 | Production smoke checks | NOT TESTED | Live endpoint fetch was inaccessible through the available web tool. |
 
-The first clean-branch run exposed a race: background ingestion could complete before the duplicate active-job request. The test now holds dispatch so it deterministically checks queued-job deduplication. Final clean-branch suite: 195 passed, 0 failed, 0 skipped, 0 errors, 0 not executed. One Starlette/AnyIO deprecation warning was emitted. The original 243-test branch suite was not used as the clean-main acceptance count.
+Pytest totals: 195 passed, 0 failed, 0 skipped, 0 errors, 0 not executed. One Starlette/AnyIO deprecation warning was emitted.
+
+## GitHub PR check investigation
+
+- PR #1 head before this fix: `186245cb1d1603354d89400cc8a25479232f50a3`.
+- Failed run: `49567167482`; failed job `Backend Linting & Static Type Safety` (`152622443524`).
+- CI used Ubuntu 26.04.1, CPython 3.11.18, Ruff 0.17.7, and MyPy 2.4.1. Ruff passed. MyPy failed at `backend/ingestion/ocr.py:121` with `import-not-found` for `pytesseract` and an unused `import-untyped` ignore.
+- Root cause: `pytesseract` was absent from `requirements.txt`; it was installed in the developer environment, masking the CI dependency gap. The ignore did not suppress the missing-module error.
+- Fix: declare `pytesseract>=0.3.10,<0.4.0` as a runtime OCR dependency. Retain the narrow `import-untyped` ignore because this distribution has no type stubs/`py.typed`; after installation MyPy reports `import-untyped`, not `import-not-found`.
+- Local checks previously passed because the local virtual environment already had pytesseract installed while GitHub Actions installs the declared requirements.
+- Post-fix GitHub PR workflow status: NOT TESTED until the new commit's run completes.
