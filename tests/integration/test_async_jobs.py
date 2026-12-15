@@ -2,14 +2,22 @@
 
 import io
 
+import pytest
 from fastapi.testclient import TestClient
 
 
 def test_async_job_enqueue_and_deduplication(
     client: TestClient,
     reviewer_headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verifies that async ingestion enqueues jobs and deduplicates concurrent triggers."""
+    # Keep the job queued so the duplicate request exercises the active-job path
+    # deterministically instead of racing the fast background worker.
+    from backend.jobs import service as job_service
+
+    monkeypatch.setattr(job_service._job_executor, "submit", lambda *args, **kwargs: None)
+
     p_resp = client.post(
         "/api/v1/patients",
         json={
@@ -39,7 +47,7 @@ def test_async_job_enqueue_and_deduplication(
     assert enqueue_resp.status_code == 202
     job_data = enqueue_resp.json()
     job_id = job_data["id"]
-    assert job_data["status"] in ("queued", "processing", "completed")
+    assert job_data["status"] == "queued"
 
     # Duplicate call while job is active returns the same job
     dup_resp = client.post(f"/api/v1/documents/{doc_id}/ingest-async", headers=reviewer_headers)

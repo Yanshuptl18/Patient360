@@ -50,7 +50,7 @@ RUN mkdir -p /app/storage/documents && \
 
 USER appuser
 
-# Cloud Run dynamic port support (defaults to 8080 on GCP, fallback 8000)
+# Host-provided dynamic port support (defaults to 8080 in Docker)
 ENV PORT=8080
 EXPOSE 8080
 

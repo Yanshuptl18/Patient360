@@ -43,11 +43,8 @@ To rotate the JWT signing key without terminating active clinician sessions:
 
 ## 4. Cloud Secret Provider Integration
 
-### Google Cloud Secret Manager (GCP)
-When running in GCP Cloud Run, Patient360 automatically delegates secret resolution to `google-cloud-secret-manager` via `backend.core.secrets.get_secret()`:
-- `projects/{PROJECT_ID}/secrets/PATIENT360_JWT_SECRET/versions/latest`
-- `projects/{PROJECT_ID}/secrets/PATIENT360_DATABASE_URL/versions/latest`
-- `projects/{PROJECT_ID}/secrets/GEMINI_API_KEY/versions/latest`
+### Production secret storage
+Production secrets are configured in the Render service environment and read by the backend process. Do not place secret values in source control, frontend build variables, or logs. Local development uses an untracked `.env` file.
 
 ### Render / Vercel
 On cloud platforms such as Render and Vercel:

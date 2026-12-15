@@ -1,4 +1,4 @@
-"""Secret management and key rotation utilities for cloud and local deployments."""
+"""Secret management and key rotation utilities for environment-based deployments."""
 
 import logging
 import os
@@ -16,27 +16,8 @@ def generate_secure_secret_key(num_bytes: int = 32) -> str:
 def get_secret(
     secret_id: str,
     default: str | None = None,
-    gcp_project_id: str | None = None,
 ) -> str | None:
-    """
-    Retrieves a secret from GCP Secret Manager if available, otherwise falls back to environment variables.
-    """
-    # 1. Attempt GCP Secret Manager if configured
-    project = gcp_project_id or os.environ.get("GCP_PROJECT_ID")
-    if project:
-        try:
-            from google.cloud import secretmanager  # type: ignore[import-untyped]
-
-            client = secretmanager.SecretManagerServiceClient()
-            name = f"projects/{project}/secrets/{secret_id}/versions/latest"
-            response = client.access_secret_version(request={"name": name})
-            payload: str = response.payload.data.decode("UTF-8").strip()
-            if payload:
-                return str(payload)
-        except Exception as e:
-            logger.debug("GCP Secret Manager lookup for %s bypassed: %s", secret_id, e)
-
-    # 2. Fall back to OS environment variable
+    """Read a secret from the process environment, falling back to a safe default."""
     val = os.environ.get(secret_id, default)
     return str(val) if val is not None else None
 
