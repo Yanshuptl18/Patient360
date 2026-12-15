@@ -88,6 +88,13 @@ class QdrantVectorStore:
                 self.is_embedded = False
                 logger.info("Connected to Qdrant vector store service.")
             except Exception as err:
+                if settings.is_production:
+                    logger.error("Production Qdrant connection failed; refusing an in-memory vector store.")
+                    raise Patient360Exception(
+                        message="Production Qdrant connection failed; application startup is blocked.",
+                        code="VECTOR_STORE_UNAVAILABLE",
+                        status_code=503,
+                    ) from err
                 logger.warning(
                     f"Could not connect to Qdrant daemon ({err}). Falling back to in-memory embedded vector store."
                 )

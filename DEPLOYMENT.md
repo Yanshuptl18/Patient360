@@ -2,22 +2,36 @@
 
 ## Intended production topology
 
-- **Frontend:** one canonical Vercel project, built from the React/Vite app in `frontend/` and served as a single Patient360 application.
-- **Backend API:** Render, currently documented as `https://patient360-backend.onrender.com`.
-- **Relational data:** the existing managed PostgreSQL provider, configured on the backend with `DATABASE_URL`.
-- **Vector search:** the existing Qdrant provider, configured with `QDRANT_URL`, `QDRANT_API_KEY`, and `QDRANT_COLLECTION_NAME`.
-- **Document storage:** must be a durable production storage service. The code currently uses `STORAGE_LOCAL_PATH`; local filesystem persistence on Render is not verified and must not be assumed durable.
+- **Frontend:** one canonical Vercel project, built from the React/Vite app in `frontend/`.
+- **Backend API:** Render at `https://patient360-backend.onrender.com`.
+- **Relational database:** the existing managed PostgreSQL provider, configured with `DATABASE_URL`.
+- **Vector database:** the existing Qdrant provider, configured with `QDRANT_URL`, `QDRANT_API_KEY`, and `QDRANT_COLLECTION_NAME`.
+- **Document storage:** a Render persistent disk mounted under `/var/data/` is required by the current local filesystem storage implementation.
+- **Background work:** ingestion uses an in-process `ThreadPoolExecutor`; it is not durable across process restarts and no separate worker is currently configured.
 
-The Render worker is not a separate deployment requirement in the current code: ingestion jobs run through an in-process `ThreadPoolExecutor` in the web service. This means jobs are not durable across process restarts. Do not represent a separate worker as operational unless a worker service and shared queue are actually configured.
+Google Cloud is not an active, planned, or supported deployment target.
 
-## Repository configuration and live status
+## Verified live state
 
-The repository has two Vercel configurations (`vercel.json` at the repository root and `frontend/vercel.json` for a frontend-root project). They both build the same frontend and point at the same documented Render URL. They correspond to plausible project roots, but this checkout does not prove which Vercel project owns the production domain. Do not remove either configuration or identify a canonical project until the Vercel account's domains, deployments, and project settings are inspected.
+Two Vercel projects are connected to `Yanshuptl18/Patient360`, both deploy `main`, and both have Production aliases. The repository-documented canonical candidate is `frontend` at `https://frontend-roan-two-11.vercel.app`. The second project `patient360` at `https://patient360-smoky.vercel.app` remains intact; no project, alias, or production automation was changed. See [the Vercel audit](VERCEL_PROJECT_AUDIT.md).
 
-The checked-in `render.yaml` is **not production-safe as currently written**: it seeds demo data, enables `DEMO_MODE`, configures SQLite and a mock LLM, and does not declare Qdrant credentials or durable document storage. These values conflict with this document's intended production topology. The actual Render account could differ from the blueprint; its settings could not be inspected because provider access was unavailable. Treat the blueprint as blocked pending a safe reconciliation with the live service configuration and required secret values.
+The current Render service is **not production-ready**. Its detailed health endpoint reports SQLite, an embedded Qdrant substitute with zero vectors, local document storage under the build directory, and a mock LLM. Its latest deploy of `c5a9724` failed. The current live configuration has not been changed. See [the Render audit](RENDER_PRODUCTION_AUDIT.md).
 
-Both Vercel configurations route the SPA and selected API paths to the documented Render hostname. Live frontend-to-backend routing, service health, database and Qdrant connectivity, production environment variables, and domain ownership remain unverified. See the audit reports in this repository.
+## Safe Render configuration
 
-## Local development
+The checked-in `render.yaml` no longer seeds demo data or supplies SQLite/mock values. It requires the existing provider configuration to be supplied by the Render account without committing secret values. Before using it, configure:
 
-Use the local `.env.example`, Docker Compose, and development settings for local work. Never use demo credentials or synthetic fixtures with production data. Google Cloud is excluded from the supported and intended deployment architecture.
+1. The existing managed PostgreSQL `DATABASE_URL`.
+2. The existing Qdrant URL and API key.
+3. An approved `CORS_ORIGINS` JSON array containing the official production Vercel origin.
+4. A supported real `LLM_PROVIDER` and its provider credential.
+5. A durable Render disk mounted under `/var/data/`, then set `STORAGE_LOCAL_PATH` below that mount.
+6. A strong production `SECRET_KEY` (Render-generated in the blueprint).
+
+The blueprint health check uses `/api/v1/health`. Detailed readiness now returns HTTP 503 when any required component is degraded. Production startup rejects demo mode, debug mode, SQLite, missing Qdrant configuration, mock LLM, localhost CORS origins, and storage outside the persistent-disk mount. Production database and Qdrant connection failures do not fall back to ephemeral services.
+
+The current Render service is on the Free plan and no persistent disk is configured. Adding one may require a paid plan. Do not deploy the updated blueprint until the existing database/vector provider, durable storage, CORS, LLM, and production variables are confirmed in Render. No secrets should be copied into Git or chat.
+
+## Local development and validation
+
+Use `.env.example` and Docker Compose only for development and tests. Synthetic fixtures and demo personas are not production accounts. Run the checks listed in [TEST_RESULTS.md](TEST_RESULTS.md) before proposing a deployment.

@@ -1,35 +1,48 @@
 # Render Production Audit
 
-**Date:** 2026-12-15
-**Intended API URL:** `https://patient360-backend.onrender.com`
-**Live provider audit:** **BLOCKED** — Render CLI could not reach `api.render.com` because DNS lookup failed; a prior CLI attempt in this session also reported an expired token. No live service settings or secrets were retrieved.
+**Audit date:** 2026-12-15
+**Service:** `patient360-backend`
+**URL:** [https://patient360-backend.onrender.com](https://patient360-backend.onrender.com)
 
-## Checked-in `render.yaml` review
+## Live service configuration
 
-| Area | Repository setting | Result |
+| Field | Observed | Result |
 |---|---|---|
-| Service | One Python web service named `patient360-backend`, Oregon, free plan | Static config only; actual service, repository, and plan unknown. |
-| Branch | `main` | Configured in blueprint; live branch unknown. |
-| Build | `pip install -r requirements.txt` | Plausible, dependency install not executed as Render. |
-| Start | Seeds demo data, then runs Uvicorn on `0.0.0.0:$PORT`, one worker | Port binding is correct; seeding demo data in production is unsafe. |
-| Health | No `healthCheckPath` in current `render.yaml` | **FAIL (repository config)**; blueprint does not define the documented readiness check. |
-| Environment | `ENVIRONMENT=production`, `DEBUG=false`, `DEMO_MODE=true` | **FAIL (repository config)** — demo mode enabled. |
-| Database | `DATABASE_URL=sqlite:///./patient360.db` | **FAIL (repository config)** — not PostgreSQL and not durable on ephemeral disk. |
-| LLM | `LLM_PROVIDER=mock`, `ALLOW_MOCK_IN_PRODUCTION=true` | **FAIL (repository config)** — mock provider explicitly allowed in production. |
-| Qdrant | No `QDRANT_URL`, `QDRANT_API_KEY`, or collection configured | **FAIL (repository config)** — existing external Qdrant is not wired by this blueprint. |
-| Persistent documents | `STORAGE_LOCAL_PATH=./storage/documents`, no persistent disk/object store | **FAIL (repository config)** — durable storage not configured. |
-| Worker | No separate worker service | Current code uses an in-process `ThreadPoolExecutor`, which is not a durable background queue across restarts. |
-| CORS/secrets | Blueprint does not specify `CORS_ORIGINS`, JWT secret, or provider secrets | **NOT CONFIGURED in blueprint**; live environment unknown. |
+| Runtime/region/plan | Python 3, Oregon, Free | Observed in dashboard |
+| Repository/branch | `Yanshuptl18/Patient360`, `main` | Observed |
+| Build command | `pip install -r requirements.txt` | Correct dependency install command |
+| Start command | `python scripts/seed_demo_data.py && uvicorn backend.main:app --host 0.0.0.0 --port $PORT --workers 1` | **FAIL** — runs demo seeding before serving |
+| Health check | No explicit Render health path in current service settings | **FAIL** — repository docs previously mentioned a nonexistent `/health/ready` route |
+| Environment variable names | `DATABASE_URL`, `DEBUG`, `DEMO_MODE`, `ENVIRONMENT`, `LLM_PROVIDER`, `SECRET_KEY`, `STORAGE_LOCAL_PATH` | Names inspected; secret values were not exposed |
+| Qdrant/CORS variables | No `QDRANT_URL`, `QDRANT_API_KEY`, or `CORS_ORIGINS` shown | **FAIL** |
+| Worker | No separate worker service found; jobs use in-process thread pool | **BLOCKED** for durable processing |
+| Persistent storage | No persistent disk shown; service is on Free plan | **FAIL** — local storage is not durable |
 
-The application defaults `CORS_ORIGINS` to localhost values. If the frontend reaches Render directly rather than through same-origin Vercel rewrites, production origins must be explicitly configured. Live CORS behavior is not verified.
+## Live endpoint and logs
 
-These findings describe the repository blueprint, not necessarily the currently running Render service. Do not sync or deploy the blueprint until it is reconciled against the live account and service secrets. An incorrect push could disrupt service.
+- `GET /health` returns `{"status":"OK","version":"0.1.0"}`.
+- `GET /health/ready` returns `404`.
+- `GET /api/v1/health` reports `status: HEALTHY`, but also reports SQLite as the database, an embedded Qdrant substitute with **0 vectors**, writable files under `/opt/render/project/src/storage/documents`, and a mock LLM. Treat the health status as a false positive; those components do not satisfy the production architecture.
+- Render application logs show Qdrant connection refused and fallback to in-memory embedded vectors.
+- The service dashboard displayed live revision `9862725`. The latest deployment of merged commit `c5a9724` failed with exit status 1; Render retained the previous live revision.
+- PostgreSQL, Qdrant authentication, CORS, LLM provider credentials, and production data were not accessed. No secret values were revealed.
 
-## Live checks
+## Repository repairs in this branch
 
-- Actual service ID, repository, root, runtime version, build/start overrides, environment, deployment status, duplicate services, and worker state: **BLOCKED**.
-- Public `/health/ready` fetch: **NOT TESTED successfully**; the web fetch tool could not access the URL.
-- PostgreSQL connectivity/migrations/indexes: **NOT TESTED against production**.
-- Qdrant connectivity, auth, collection and dimensions: **NOT TESTED against production**.
-- Production worker processing, persistent storage, and cold-start/latency measurements: **NOT TESTED**.
-- No provider configuration or production data was changed.
+- Removed demo seeding from `render.yaml` start command and set `DEMO_MODE=false`, `DEBUG=false`.
+- Removed SQLite and mock LLM defaults from the production blueprint; existing provider values are `sync: false` and are not invented.
+- Added required Qdrant, CORS, and LLM provider configuration slots.
+- Set Render health check to `/api/v1/health`.
+- Production settings now reject demo/debug mode, SQLite, missing Qdrant credentials, localhost CORS, mock LLM, and document paths outside `/var/data/`.
+- Production database and Qdrant outages no longer fall back to ephemeral SQLite or in-memory vectors. Detailed readiness returns 503 if dependencies are not healthy.
+
+The changes are **not deployed**. The live Render variables remain unchanged. No database, vector collection, deployment, provider plan, or production data was changed.
+
+## Release blockers
+
+1. Configure the existing managed PostgreSQL URL and existing Qdrant URL/key in Render.
+2. Attach durable storage under `/var/data/` and set `STORAGE_LOCAL_PATH`; no disk is currently configured and the Free plan may not support it.
+3. Select a supported real LLM provider and configure its secret.
+4. Set `CORS_ORIGINS` to the official Vercel production origin as a JSON array.
+5. Reconcile the existing Render variables with the new fail-closed config before deploying; current production settings will intentionally fail startup until corrected.
+6. Run synthetic production workflow tests only after PostgreSQL, Qdrant, storage, LLM, and CORS have been verified.

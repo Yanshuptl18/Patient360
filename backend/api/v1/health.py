@@ -4,7 +4,7 @@ import time
 from datetime import UTC, datetime
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 from pydantic import BaseModel
 
 from backend.core.config import settings
@@ -40,6 +40,8 @@ def check_qdrant_health() -> tuple[bool, int, str]:
 
         store = get_vector_store()
         if getattr(store, "is_embedded", False):
+            if settings.is_production:
+                return False, 0, "Production requires the configured external Qdrant service"
             stats = store.get_collection_stats()
             latency_ms = max(1, int((time.perf_counter() - start) * 1000))
             return True, latency_ms, f"Qdrant vector engine ready (Embedded, {stats.get('vectors_count', 0)} vectors)"
@@ -79,11 +81,13 @@ def check_storage_health() -> tuple[bool, int, str]:
     start = time.perf_counter()
     try:
         storage_dir = settings.storage_path
+        if settings.is_production and not storage_dir.as_posix().startswith("/var/data/"):
+            return False, 0, "Production document storage is not on the attached persistent disk"
         test_file = storage_dir / ".probe_check.tmp"
         test_file.write_text("probe")
         test_file.unlink()
         latency_ms = int((time.perf_counter() - start) * 1000)
-        return True, latency_ms, f"Storage directory writeable at {storage_dir}"
+        return True, latency_ms, "Persistent document storage is writable" if settings.is_production else "Local storage is writable"
     except Exception as exc:
         latency_ms = int((time.perf_counter() - start) * 1000)
         return False, latency_ms, f"Storage write check failed: {str(exc)[:80]}"
@@ -139,7 +143,7 @@ def check_ingestion_queue_health() -> tuple[bool, int, str]:
 
 
 @router.get("", response_model=HealthResponse)
-def get_health() -> HealthResponse:
+def get_health(response: Response) -> HealthResponse:
     """
     Comprehensive system health probe assessing:
     - PostgreSQL connection
@@ -189,6 +193,9 @@ def get_health() -> HealthResponse:
         overall_status = "DEGRADED"
     else:
         overall_status = "UNHEALTHY"
+
+    if overall_status != "HEALTHY":
+        response.status_code = 503
 
     return HealthResponse(
         status=overall_status,

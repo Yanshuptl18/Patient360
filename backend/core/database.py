@@ -44,6 +44,10 @@ def _create_robust_engine() -> Engine:
             conn.execute(text("SELECT 1"))
         return eng
     except Exception as err:
+        if settings.is_production:
+            logger.error("Production database connection failed; refusing an ephemeral fallback database.")
+            raise RuntimeError("Production PostgreSQL connection failed; application startup is blocked.") from err
+
         logger.warning(
             f"Configured database ({db_url}) initialization failed: {err}. "
             "Engaging writeable local SQLite fallback."

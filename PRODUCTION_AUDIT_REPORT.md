@@ -1,31 +1,35 @@
 # Production Audit Report
 
-**Updated:** 2026-12-15. This replaces earlier provider/configuration statements that no longer match the merged `main` checkout.
+**Updated:** 2026-12-15
 
 ## Intended architecture
 
-One Patient360 application: Vercel frontend → Render API → existing managed PostgreSQL and Qdrant. Google Cloud is not a deployment target.
+One Patient360 application: one Vercel frontend → Render API → existing managed PostgreSQL and Qdrant. Google Cloud is excluded.
 
 ## Findings
 
-- GitHub PR #1 is merged. Merge commit: `c5a972433905113bd3397158fd06881c1d3cdb29`.
-- The repo contains root and `frontend/` Vercel configs that both build the same app and target the documented Render hostname. Which Vercel project/domain is canonical cannot be established from local files.
-- Current `render.yaml` is inconsistent with the intended production design: demo seed command and mode enabled, SQLite database URL, mock LLM allowed in production, no explicit health check, no Qdrant config, no durable document storage, no worker definition.
-- Actual Vercel projects, Render settings, environment variable names, production database/Qdrant state, and active deployment counts are **BLOCKED** by provider access.
-- Public fetches for the documented Vercel and Render endpoints were inaccessible through the available fetch tool. This is not evidence the services are down or healthy.
-- No production deployment, provider change, domain change, database access, or Qdrant mutation occurred.
-
-## Verification
-
-Local checks passed: Ruff, MyPy, 195 backend tests, frontend type-check, 21 frontend tests, Vite build, Docker Compose config parse, and diff check at execution time. See `TEST_RESULTS.md` for details and limitations.
-
-Production workflows, database/Qdrant connectivity, effective CORS, secrets, live account isolation, persistent storage, and performance are not verified. The Render blueprint finding should be resolved against the actual service before a deployment release.
+- PR #1 is merged into `main` at `c5a972433905113bd3397158fd06881c1d3cdb29`.
+- Two Vercel projects, `frontend` and `patient360`, are linked to the same repository, deploy `main`, and produce Ready PR previews. Their production aliases are `frontend-roan-two-11.vercel.app` and `patient360-smoky.vercel.app`; both are Vercel-owned aliases and no custom domains were listed.
+- `frontend-roan-two-11.vercel.app` is the URL currently documented by the repository. The `patient360` production alias remains active; it was not removed or redirected.
+- The live Render service runs a demo seeder before startup. Its detailed health endpoint reports SQLite, embedded Qdrant with zero vectors, local non-durable storage, and a mock LLM while returning `HEALTHY`. `/health/ready` is 404. The latest deployment of `c5a9724` failed and the previous revision remains live.
+- Render variables show `DATABASE_URL`, `DEBUG`, `DEMO_MODE`, `ENVIRONMENT`, `LLM_PROVIDER`, `SECRET_KEY`, and `STORAGE_LOCAL_PATH`. No Qdrant/CORS variable names are present. Secret values were not revealed.
+- Production guard fixes and a safe `render.yaml` were added locally; they have not been deployed. No provider settings or data were changed.
 
 ## Security status
 
-- **FAIL (checked-in production blueprint):** demo data seeding and demo mode enabled; mock LLM explicitly allowed. Default CORS configuration in the backend is localhost-only unless overridden.
-- **PASS (local code/test evidence):** upload type/size/path validation and user/patient isolation have passing automated tests. Frontend API requests use same-origin relative paths by default and contain no checked-in API credential field.
-- **BLOCKED:** effective production CORS, JWT secret, provider credentials, frontend artifact scan, debug state, account permissions, and production patient isolation could not be audited without provider access.
-- No secret values were printed. `.env` is not tracked by Git; only `.env.example` is tracked.
+- **FAIL (live service):** demo seeding/mode, SQLite, in-memory Qdrant fallback, ephemeral local storage, and mock LLM.
+- **PASS (branch code):** production config now fails closed on demo/debug, SQLite, missing Qdrant auth, localhost CORS, mock LLM, and storage outside `/var/data/`; DB/Qdrant connection failures do not silently substitute ephemeral stores; readiness returns 503 unless dependencies are healthy.
+- **PASS (local test evidence):** existing suites cover authentication/token expiry, patient/document isolation, upload validation, retrieval/RAG/citations, OCR, and security using synthetic fixtures.
+- **BLOCKED:** production auth/isolation, provider credentials and connectivity, durable storage, CORS, LLM, and end-to-end persistence cannot be verified against current service configuration.
 
-Detailed evidence: `SINGLE_PRODUCTION_ARCHITECTURE.md`, `VERCEL_PROJECT_AUDIT.md`, `RENDER_PRODUCTION_AUDIT.md`, `PRODUCTION_SMOKE_TEST_REPORT.md`, and `PRODUCTION_DEPLOYMENT_REPORT.md`.
+## Local verification
+
+See `TEST_RESULTS.md` for the final test run on this branch. Vercel frontend-to-backend liveness is verified only through the `patient360` project's `/health` rewrite; the documented `frontend` alias currently falls back to the SPA for `/health`.
+
+## Remaining release blockers
+
+1. Configure existing PostgreSQL and Qdrant values in Render, without exposing them.
+2. Attach durable storage under `/var/data/`; the current Free service has no disk.
+3. Set a real LLM provider/credential and approved Vercel CORS origin.
+4. Approve the handling of the duplicate Vercel alias before changing its domain or production automation.
+5. After configuration, rerun CI and synthetic production end-to-end workflows. No deployment is verified.

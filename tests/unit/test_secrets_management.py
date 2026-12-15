@@ -48,7 +48,67 @@ def test_production_settings_rejects_insecure_key() -> None:
     s = Settings(
         ENVIRONMENT="production",
         SECRET_KEY=valid_key,
+        DEBUG=False,
+        DEMO_MODE=False,
+        DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360",
+        QDRANT_URL="https://qdrant.example",
+        QDRANT_API_KEY="qdrant-test-key",
+        CORS_ORIGINS=["https://patient360.example"],
+        STORAGE_LOCAL_PATH="/var/data/patient360",
         LLM_PROVIDER="gemini",
         GEMINI_API_KEY="valid_mock_api_key_for_testing",
     )
     assert s.SECRET_KEY == valid_key
+    assert s.LLM_FALLBACK_TO_MOCK is False
+    assert s.ALLOW_MOCK_IN_PRODUCTION is False
+
+
+def test_production_settings_reject_sqlite_database() -> None:
+    with pytest.raises(ValueError, match="DATABASE_URL must use the existing managed PostgreSQL"):
+        Settings(
+            ENVIRONMENT="production",
+            SECRET_KEY=generate_secure_secret_key(32),
+            DEBUG=False,
+            DEMO_MODE=False,
+            DATABASE_URL="sqlite:///./patient360.db",
+            QDRANT_URL="https://qdrant.example",
+            QDRANT_API_KEY="qdrant-test-key",
+            CORS_ORIGINS=["https://patient360.example"],
+            STORAGE_LOCAL_PATH="/var/data/patient360",
+            LLM_PROVIDER="gemini",
+            GEMINI_API_KEY="valid_mock_api_key_for_testing",
+        )
+
+
+def test_production_settings_reject_demo_mode() -> None:
+    with pytest.raises(ValueError, match="DEMO_MODE must be false"):
+        Settings(
+            ENVIRONMENT="production",
+            SECRET_KEY=generate_secure_secret_key(32),
+            DEBUG=False,
+            DEMO_MODE=True,
+            DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360",
+            QDRANT_URL="https://qdrant.example",
+            QDRANT_API_KEY="qdrant-test-key",
+            CORS_ORIGINS=["https://patient360.example"],
+            STORAGE_LOCAL_PATH="/var/data/patient360",
+            LLM_PROVIDER="gemini",
+            GEMINI_API_KEY="valid_mock_api_key_for_testing",
+        )
+
+
+def test_production_settings_reject_local_document_storage() -> None:
+    with pytest.raises(ValueError, match="attached Render persistent disk"):
+        Settings(
+            ENVIRONMENT="production",
+            SECRET_KEY=generate_secure_secret_key(32),
+            DEBUG=False,
+            DEMO_MODE=False,
+            DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360",
+            QDRANT_URL="https://qdrant.example",
+            QDRANT_API_KEY="qdrant-test-key",
+            CORS_ORIGINS=["https://patient360.example"],
+            STORAGE_LOCAL_PATH="./storage/documents",
+            LLM_PROVIDER="gemini",
+            GEMINI_API_KEY="valid_mock_api_key_for_testing",
+        )

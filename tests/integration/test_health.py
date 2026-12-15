@@ -1,5 +1,7 @@
 """Integration tests for root and health probe endpoints."""
 
+from unittest.mock import patch
+
 from fastapi.testclient import TestClient
 
 
@@ -36,3 +38,16 @@ def test_detailed_health_endpoint(client: TestClient) -> None:
     assert "llm_provider" in data["components"]
     assert data["components"]["storage"]["status"] == "UP"
     assert data["components"]["llm_provider"]["status"] in ["UP", "DOWN"]
+
+
+def test_detailed_health_endpoint_returns_503_when_dependencies_are_down(client: TestClient) -> None:
+    with (
+        patch("backend.api.v1.health.check_database_connection", return_value=(False, 1, "unavailable")),
+        patch("backend.api.v1.health.check_qdrant_health", return_value=(False, 1, "unavailable")),
+        patch("backend.api.v1.health.check_storage_health", return_value=(False, 1, "unavailable")),
+        patch("backend.api.v1.health.check_llm_health", return_value=(False, 1, "unavailable")),
+        patch("backend.api.v1.health.check_ingestion_queue_health", return_value=(False, 1, "unavailable")),
+    ):
+        response = client.get("/api/v1/health")
+    assert response.status_code == 503
+    assert response.json()["status"] == "UNHEALTHY"

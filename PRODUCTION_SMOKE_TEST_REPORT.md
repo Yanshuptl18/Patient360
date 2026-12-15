@@ -1,22 +1,25 @@
 # Production Smoke Test Report
 
 **Date:** 2026-12-15
-**Overall:** **BLOCKED** — production endpoints could not be reached by available inspection tools and provider credentials were unavailable. No synthetic account or document was created in production.
+**Overall:** **FAIL / BLOCKED** — frontend loads, but the live backend is using demo and ephemeral substitutes rather than the required production providers.
 
-## Endpoint checks
+## Read-only endpoint checks
 
 | Target | Result | Evidence |
 |---|---|---|
-| Frontend `https://frontend-roan-two-11.vercel.app` | **BLOCKED** | Public web fetch returned inaccessible; official domain not independently verified. |
-| Render API `https://patient360-backend.onrender.com/health/ready` | **BLOCKED** | Public web fetch returned inaccessible; Render CLI failed DNS and had previously reported expired token. |
-| Frontend API rewrite / CORS | **NOT TESTED** | Requires live frontend and backend access. |
+| `https://frontend-roan-two-11.vercel.app` | **PASS (page load only)** | Patient360 app loads and visibly displays **DEMO MODE**. The app is not verified as production-safe. |
+| `https://patient360-smoky.vercel.app` | **PASS (page load only)** | Second production alias also serves the app. |
+| `https://patient360-backend.onrender.com/health` | **PASS (liveness only)** | Returns `status: OK`. |
+| Render `/health/ready` | **FAIL** | Returns `404 Not Found`. |
+| Render `/api/v1/health` | **FAIL (false positive)** | HTTP response reports `HEALTHY`, while the component details show SQLite, embedded Qdrant with 0 vectors, local non-durable storage, and mock LLM. |
+| `frontend-roan-two-11.vercel.app/health` | **FAIL** | SPA fallback is served instead of the backend liveness route. |
+| `patient360-smoky.vercel.app/health` | **PASS** | Nested Vercel config rewrites this route to Render and returns `status: OK`. |
+| Vercel PR previews | **PASS** | Vercel bot reported Ready previews for both `frontend` and `patient360` on PR #2. |
 
-## Production workflows
+Render logs report Qdrant connection refused and fallback to an embedded in-memory vector store. The live detailed health message identifies the database as SQLite and the LLM as mock. No actual PostgreSQL/Qdrant connectivity was established.
 
-Registration/login/logout, invalid credentials, expired JWT, protected routes, user isolation, PDF upload, OCR, text extraction, ingestion-job polling, dense/BM25/hybrid/RRF retrieval, RAG answers and citations, and persistence were **NOT TESTED in production**. No performance measurements are reported.
+## Workflows not run against production
 
-Local automated coverage did pass: backend tests exercise auth, document validation/isolation, ingestion, retrieval, RAG, citations and token expiration using isolated test fixtures. Those results do not establish production provider connectivity or behavior; see `TEST_RESULTS.md`.
+Registration/login/logout, auth and patient isolation, document upload, OCR, ingestion status, dense/BM25/hybrid/RRF retrieval, RAG citations, and persistent storage were **NOT TESTED** against production. The live service is demo-mode and its storage/database/vector configuration is unsafe, so no account or document was created. No real patient data was accessed.
 
-## Safety
-
-Only repository-provided synthetic test fixtures were used locally. No real patient data, production records, database tables, or Qdrant collections were accessed or modified. Production acceptance remains blocked pending provider access and a synthetic test account approved for that environment.
+Local suites cover auth, token expiry, access isolation, document processing, retrieval, RAG, citations, OCR, and security using synthetic fixtures. They do not prove production provider connectivity; see [TEST_RESULTS.md](TEST_RESULTS.md).

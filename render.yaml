@@ -1,3 +1,6 @@
+# Production values are intentionally not invented here. Configure the existing
+# PostgreSQL, Qdrant, approved frontend origin, LLM provider, and persistent disk
+# path in the Render dashboard before deploying this blueprint.
 services:
   - type: web
     name: patient360-backend
@@ -6,21 +9,38 @@ services:
     plan: free
     branch: main
     buildCommand: pip install -r requirements.txt
-    startCommand: python scripts/seed_demo_data.py && exec uvicorn backend.main:app --host 0.0.0.0 --port $PORT --workers 1
+    startCommand: exec uvicorn backend.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /api/v1/health
     envVars:
       - key: ENVIRONMENT
         value: production
       - key: DEBUG
         value: "false"
       - key: DEMO_MODE
-        value: "true"
+        value: "false"
       - key: DATABASE_URL
-        value: sqlite:///./patient360.db
-      - key: STORAGE_LOCAL_PATH
-        value: ./storage/documents
+        sync: false
+      - key: QDRANT_URL
+        sync: false
+      - key: QDRANT_API_KEY
+        sync: false
+      - key: QDRANT_COLLECTION_NAME
+        value: patient360_chunks
+      - key: CORS_ORIGINS
+        sync: false
       - key: LLM_PROVIDER
-        value: mock
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
       - key: ALLOW_MOCK_IN_PRODUCTION
-        value: "true"
+        value: "false"
+      - key: LLM_FALLBACK_TO_MOCK
+        value: "false"
+      - key: STORAGE_LOCAL_PATH
+        sync: false
       - key: SECRET_KEY
         generateValue: true

@@ -98,12 +98,30 @@ class Settings(BaseSettings):
                     "Configure a cryptographically random secret with at least 32 characters."
                 )
 
-            if self.LLM_PROVIDER == "mock" and not self.ALLOW_MOCK_IN_PRODUCTION:
-                raise ValueError("Mock LLM provider is strictly prohibited in production mode. Set LLM_PROVIDER to gemini or ollama.")
+            if self.DEBUG:
+                raise ValueError("DEBUG must be false in production mode.")
+            if self.DEMO_MODE:
+                raise ValueError("DEMO_MODE must be false in production mode.")
+            if not self.DATABASE_URL.lower().startswith(("postgres://", "postgresql://", "postgresql+")):
+                raise ValueError("DATABASE_URL must use the existing managed PostgreSQL provider in production.")
+            if not self.QDRANT_URL or not self.QDRANT_API_KEY:
+                raise ValueError("QDRANT_URL and QDRANT_API_KEY must be configured in production.")
+            if not self.CORS_ORIGINS or any("localhost" in origin or "127.0.0.1" in origin for origin in self.CORS_ORIGINS):
+                raise ValueError("CORS_ORIGINS must contain only the approved production frontend origins.")
+            normalized_storage_path = self.STORAGE_LOCAL_PATH.replace("\\", "/")
+            if not normalized_storage_path.startswith("/var/data/"):
+                raise ValueError("STORAGE_LOCAL_PATH must point to the attached Render persistent disk under /var/data/.")
+
+            if self.LLM_PROVIDER == "mock":
+                raise ValueError("Mock LLM provider is strictly prohibited in production mode.")
             if self.LLM_PROVIDER == "gemini" and not self.GEMINI_API_KEY:
                 raise ValueError("GEMINI_API_KEY must be configured when LLM_PROVIDER=gemini in production.")
-            if self.LLM_FALLBACK_TO_MOCK and not self.ALLOW_MOCK_IN_PRODUCTION:
-                self.LLM_FALLBACK_TO_MOCK = False
+            if self.LLM_PROVIDER == "openai" and not self.OPENAI_API_KEY:
+                raise ValueError("OPENAI_API_KEY must be configured when LLM_PROVIDER=openai in production.")
+            if self.LLM_PROVIDER == "claude" and not self.ANTHROPIC_API_KEY:
+                raise ValueError("ANTHROPIC_API_KEY must be configured when LLM_PROVIDER=claude in production.")
+            self.LLM_FALLBACK_TO_MOCK = False
+            self.ALLOW_MOCK_IN_PRODUCTION = False
         return self
 
     @property
