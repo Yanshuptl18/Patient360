@@ -8,7 +8,7 @@
 - PR #1 is merged into `main` at `c5a972433905113bd3397158fd06881c1d3cdb29`.
 - PR #2 is open: [chore: audit and consolidate Patient360 production architecture](https://github.com/Yanshuptl18/Patient360/pull/2), base `main`, head `codex/patient360-single-production` at `f5f9e2d` (repair commit pushed).
 - Latest check: Vercel `patient360` passed; Vercel `frontend` was pending when checked.
-- GitHub Actions workflow run #27 was `in_progress`; Vercel `patient360` was `success` and `frontend` was `pending` when checked. Recheck before merge.
+- GitHub Actions run #28 completed successfully: all four jobs passed. Vercel previews for both projects reported Ready. GitHub emitted four Node.js 20 action-runtime deprecation warnings.
 - No main branch update or merge was performed.
 
 ## Hosting state

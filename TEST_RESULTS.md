@@ -22,7 +22,7 @@
 | PostgreSQL/Qdrant live connectivity | **FAIL** | Render health reports SQLite and embedded Qdrant; provider connectivity is not established. |
 | Production end-to-end workflows | **NOT TESTED** | No production accounts/documents were created. Live auth, upload/OCR, ingestion, retrieval, citations, persistence, and user isolation remain unverified. |
 | Docker image build | **NOT TESTED** | Compose config parse only. |
-| GitHub Actions on repair commit | **IN PROGRESS** | Run #27 started; Vercel `patient360` passed and Vercel `frontend` was pending at last check. |
+| GitHub Actions on repair commit | **PASS** | Run #28 passed all 4 jobs. Four Node.js 20 action-runtime deprecation warnings were emitted. Both Vercel PR previews reported Ready. |
 
 ## Coverage and limits
 
