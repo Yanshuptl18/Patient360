@@ -1,15 +1,29 @@
 """Local secure file storage adapter with path isolation and integrity verification."""
 
 import logging
+import re
 from pathlib import Path
+from typing import Protocol
 
 from backend.core.config import settings
 
 logger = logging.getLogger(__name__)
 
 
+class DocumentStorageBackend(Protocol):
+    """Storage operations required by document and ingestion services."""
+
+    def save_file(self, content: bytes, file_hash: str) -> str: ...
+
+    def read_file(self, relative_path: str) -> bytes: ...
+
+    def delete_file(self, relative_path: str) -> bool: ...
+
+    def exists(self, relative_path: str) -> bool: ...
+
+
 class DocumentStorage:
-    """Manages file storage on the local filesystem."""
+    """Local filesystem adapter; production use requires a mounted persistent volume."""
 
     def __init__(self, base_dir: Path | None = None) -> None:
         self.base_dir = (base_dir or settings.storage_path).resolve()
@@ -20,6 +34,9 @@ class DocumentStorage:
         Saves file bytes to disk using a partitioned hash path: {hash[:2]}/{hash}.pdf.
         Returns the relative file path for database storage.
         """
+        if re.fullmatch(r"[0-9a-f]{64}", file_hash) is None:
+            raise ValueError("file_hash must be a lowercase SHA-256 hex digest")
+
         partition_dir = self.base_dir / file_hash[:2]
         partition_dir.mkdir(parents=True, exist_ok=True)
 
@@ -33,7 +50,7 @@ class DocumentStorage:
     def get_absolute_path(self, relative_path: str) -> Path:
         """Resolves relative file path to absolute path, preventing path traversal."""
         resolved = (self.base_dir / relative_path).resolve()
-        if not str(resolved).startswith(str(self.base_dir)):
+        if resolved == self.base_dir or not resolved.is_relative_to(self.base_dir):
             raise ValueError("Path traversal attempt detected.")
         return resolved
 
@@ -65,6 +82,6 @@ class DocumentStorage:
             return False
 
 
-def get_storage() -> DocumentStorage:
-    """Returns singleton DocumentStorage adapter."""
+def get_storage() -> DocumentStorageBackend:
+    """Returns the configured storage adapter behind the service-facing protocol."""
     return DocumentStorage()

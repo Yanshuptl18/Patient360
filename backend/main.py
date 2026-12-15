@@ -24,12 +24,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     setup_logging(debug=settings.DEBUG)
     logger.info(f"Starting {settings.PROJECT_NAME} v{settings.VERSION} [{settings.ENVIRONMENT}]")
 
-    # Initialize tables if database is available
-    try:
-        Base.metadata.create_all(bind=engine)
-        logger.info("Database tables initialized successfully.")
-    except Exception as exc:
-        logger.warning(f"Could not automatically initialize database tables: {exc}")
+    if settings.is_production:
+        logger.info("Skipping automatic schema creation in production; schema changes must use reviewed Alembic migrations.")
+    else:
+        try:
+            Base.metadata.create_all(bind=engine)
+            logger.info("Database tables initialized successfully.")
+        except Exception as exc:
+            logger.warning("Could not automatically initialize database tables: %s", type(exc).__name__)
 
     yield
     logger.info(f"Shutting down {settings.PROJECT_NAME}")

@@ -120,6 +120,12 @@ class QdrantVectorStore:
             exists = any(c.name == self.collection_name for c in collections)
 
             if not exists:
+                if settings.is_production:
+                    raise Patient360Exception(
+                        message="The configured production Qdrant collection does not exist; create or verify it through the approved provider workflow.",
+                        code="VECTOR_COLLECTION_MISSING",
+                        status_code=503,
+                    )
                 logger.info(
                     f"Creating Qdrant collection '{self.collection_name}' "
                     f"(dim={self.embedder.dimensions}, distance=Cosine, m=16, ef_construct=100)"
@@ -148,6 +154,8 @@ class QdrantVectorStore:
                         field_name="document_id",
                         field_schema=PayloadSchemaType.KEYWORD,
                     )
+        except Patient360Exception:
+            raise
         except Exception as err:
             logger.error(f"Error ensuring Qdrant collection: {err}")
             raise Patient360Exception(

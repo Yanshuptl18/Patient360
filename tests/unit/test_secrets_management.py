@@ -112,3 +112,42 @@ def test_production_settings_reject_local_document_storage() -> None:
             LLM_PROVIDER="gemini",
             GEMINI_API_KEY="valid_mock_api_key_for_testing",
         )
+
+
+@pytest.mark.parametrize("storage_path", ["/var/data/../tmp/documents", "/var/data"])
+def test_production_settings_reject_unsafe_persistent_paths(storage_path: str) -> None:
+    with pytest.raises(ValueError, match="attached Render persistent disk"):
+        Settings(
+            ENVIRONMENT="production",
+            SECRET_KEY=generate_secure_secret_key(32),
+            DEBUG=False,
+            DEMO_MODE=False,
+            DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360",
+            QDRANT_URL="https://qdrant.example",
+            QDRANT_API_KEY="qdrant-test-key",
+            CORS_ORIGINS=["https://patient360.example"],
+            STORAGE_LOCAL_PATH=storage_path,
+            LLM_PROVIDER="gemini",
+            GEMINI_API_KEY="valid_mock_api_key_for_testing",
+        )
+
+
+@pytest.mark.parametrize(
+    "origin",
+    ["http://patient360.example", "https://*.vercel.app", "https://patient360.example/path", "https://127.0.0.1"],
+)
+def test_production_settings_reject_non_explicit_cors_origins(origin: str) -> None:
+    with pytest.raises(ValueError, match="explicit HTTPS production frontend origins"):
+        Settings(
+            ENVIRONMENT="production",
+            SECRET_KEY=generate_secure_secret_key(32),
+            DEBUG=False,
+            DEMO_MODE=False,
+            DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360",
+            QDRANT_URL="https://qdrant.example",
+            QDRANT_API_KEY="qdrant-test-key",
+            CORS_ORIGINS=[origin],
+            STORAGE_LOCAL_PATH="/var/data/patient360",
+            LLM_PROVIDER="gemini",
+            GEMINI_API_KEY="valid_mock_api_key_for_testing",
+        )

@@ -28,3 +28,29 @@ def test_production_qdrant_failure_does_not_use_embedded_fallback() -> None:
         pytest.raises(Patient360Exception, match="Production Qdrant connection failed"),
     ):
         vector_store.QdrantVectorStore()
+
+
+def test_production_qdrant_does_not_create_a_missing_collection() -> None:
+    from types import SimpleNamespace
+
+    from backend.vector import store as vector_store
+
+    client = type(
+        "ReadOnlyQdrantClient",
+        (),
+        {
+            "get_collections": lambda self: SimpleNamespace(collections=[]),
+            "create_collection": lambda self, **kwargs: pytest.fail("production must not create a collection"),
+        },
+    )()
+    embedder = type("Embedder", (), {"dimensions": 384})()
+
+    with (
+        patch.object(vector_store.settings, "ENVIRONMENT", "production"),
+        patch("backend.vector.store.get_embedding_provider", return_value=embedder),
+        pytest.raises(Patient360Exception, match="does not exist") as exc_info,
+    ):
+        vector_store.QdrantVectorStore(client=client, embedder=embedder)
+
+    assert exc_info.value.code == "VECTOR_COLLECTION_MISSING"
+    assert exc_info.value.status_code == 503

@@ -25,6 +25,13 @@ def test_basic_health_endpoint(client: TestClient) -> None:
     assert "version" in data
 
 
+def test_versioned_liveness_endpoint_does_not_probe_dependencies(client: TestClient) -> None:
+    with patch("backend.api.v1.health.check_database_connection", side_effect=AssertionError("probed database")):
+        response = client.get("/api/v1/health/live")
+    assert response.status_code == 200
+    assert response.json()["status"] == "OK"
+
+
 def test_detailed_health_endpoint(client: TestClient) -> None:
     """Verifies /api/v1/health returns structured component health."""
     response = client.get("/api/v1/health")
@@ -49,5 +56,18 @@ def test_detailed_health_endpoint_returns_503_when_dependencies_are_down(client:
         patch("backend.api.v1.health.check_ingestion_queue_health", return_value=(False, 1, "unavailable")),
     ):
         response = client.get("/api/v1/health")
+    assert response.status_code == 503
+    assert response.json()["status"] == "UNHEALTHY"
+
+
+def test_readiness_alias_returns_503_when_dependencies_are_down(client: TestClient) -> None:
+    with (
+        patch("backend.api.v1.health.check_database_connection", return_value=(False, 1, "unavailable")),
+        patch("backend.api.v1.health.check_qdrant_health", return_value=(False, 1, "unavailable")),
+        patch("backend.api.v1.health.check_storage_health", return_value=(False, 1, "unavailable")),
+        patch("backend.api.v1.health.check_llm_health", return_value=(False, 1, "unavailable")),
+        patch("backend.api.v1.health.check_ingestion_queue_health", return_value=(False, 1, "unavailable")),
+    ):
+        response = client.get("/api/v1/health/ready")
     assert response.status_code == 503
     assert response.json()["status"] == "UNHEALTHY"
