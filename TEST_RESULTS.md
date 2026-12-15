@@ -23,4 +23,4 @@ Pytest totals: 195 passed, 0 failed, 0 skipped, 0 errors, 0 not executed. One St
 - Root cause: `pytesseract` was absent from `requirements.txt`; it was installed in the developer environment, masking the CI dependency gap. The ignore did not suppress the missing-module error.
 - Fix: declare `pytesseract>=0.3.10,<0.4.0` as a runtime OCR dependency. Retain the narrow `import-untyped` ignore because this distribution has no type stubs/`py.typed`; after installation MyPy reports `import-untyped`, not `import-not-found`.
 - Local checks previously passed because the local virtual environment already had pytesseract installed while GitHub Actions installs the declared requirements.
-- Post-fix GitHub PR workflow status: NOT TESTED until the new commit's run completes.
+- Post-fix GitHub PR workflow run `49568777459` at code commit `4cef2c27de7d48ba1dee605637ca0ec65d86e678`: PASS. Backend lint/type safety, backend unit/integration tests, frontend TypeScript/Vite, Docker/Compose validation, and both Vercel statuses completed successfully.
