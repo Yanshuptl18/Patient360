@@ -1,26 +1,31 @@
 # Production Audit Report
 
-## Approved deployment topology
+**Updated:** 2026-12-15. This replaces earlier provider/configuration statements that no longer match the merged `main` checkout.
 
-| Component | Target | Status |
-|---|---|---|
-| Frontend | Vercel | CONFIGURED LOCALLY; account project mapping BLOCKED |
-| Backend and worker | Render | Blueprint reviewed; live service configuration BLOCKED |
-| Relational data | Existing managed PostgreSQL provider | Provider and live connectivity BLOCKED |
-| Vector data | Existing configured Qdrant provider | Configuration reviewed; live connectivity BLOCKED |
-| Google Cloud | PASS | Removed from active deployment assets; no deployment performed |
+## Intended architecture
 
-## Repository findings
+One Patient360 application: Vercel frontend → Render API → existing managed PostgreSQL and Qdrant. Google Cloud is not a deployment target.
 
-- The active Vercel configuration builds the Vite frontend and rewrites API and health requests to `https://patient360-backend.onrender.com`.
-- `render.yaml` configures Render web and worker services, PostgreSQL, persistent document storage, Qdrant, and production environment flags. Actual account values and service state are not visible from this checkout.
-- Removed the Cloud Run deploy scripts, Cloud Build deployment configs, Cloud Run live verifier, and `.gcloudignore` after confirming they were deployment-specific.
-- Removed the unused GCP Secret Manager branch from `backend.core.secrets`; environment-based secret lookup remains.
-- No Vercel or Render integration credentials were available in the repository tools. Provider project IDs, deployment logs, environment variable presence, and live service behavior remain BLOCKED.
-- Production patient isolation and account-level access controls were not re-tested against live accounts in this pass. No production data was changed.
+## Findings
 
-## Remaining risks and limitations
+- GitHub PR #1 is merged. Merge commit: `c5a972433905113bd3397158fd06881c1d3cdb29`.
+- The repo contains root and `frontend/` Vercel configs that both build the same app and target the documented Render hostname. Which Vercel project/domain is canonical cannot be established from local files.
+- Current `render.yaml` is inconsistent with the intended production design: demo seed command and mode enabled, SQLite database URL, mock LLM allowed in production, no explicit health check, no Qdrant config, no durable document storage, no worker definition.
+- Actual Vercel projects, Render settings, environment variable names, production database/Qdrant state, and active deployment counts are **BLOCKED** by provider access.
+- Public fetches for the documented Vercel and Render endpoints were inaccessible through the available fetch tool. This is not evidence the services are down or healthy.
+- No production deployment, provider change, domain change, database access, or Qdrant mutation occurred.
 
-- Production health endpoint and Vercel site could not be fetched with the available web tool. This is NOT VERIFIED, not a pass.
-- Integration work is isolated on `fix/patient360-production-deployment-cleanup`, created from fetched `origin/main` and pushed. GitHub's connected integration rejected PR creation with HTTP 403; no deployment was performed.
-- Vercel has one local project configuration. Whether multiple Vercel projects exist and which should serve production requires provider account access.
+## Verification
+
+Local checks passed: Ruff, MyPy, 195 backend tests, frontend type-check, 21 frontend tests, Vite build, Docker Compose config parse, and diff check at execution time. See `TEST_RESULTS.md` for details and limitations.
+
+Production workflows, database/Qdrant connectivity, effective CORS, secrets, live account isolation, persistent storage, and performance are not verified. The Render blueprint finding should be resolved against the actual service before a deployment release.
+
+## Security status
+
+- **FAIL (checked-in production blueprint):** demo data seeding and demo mode enabled; mock LLM explicitly allowed. Default CORS configuration in the backend is localhost-only unless overridden.
+- **PASS (local code/test evidence):** upload type/size/path validation and user/patient isolation have passing automated tests. Frontend API requests use same-origin relative paths by default and contain no checked-in API credential field.
+- **BLOCKED:** effective production CORS, JWT secret, provider credentials, frontend artifact scan, debug state, account permissions, and production patient isolation could not be audited without provider access.
+- No secret values were printed. `.env` is not tracked by Git; only `.env.example` is tracked.
+
+Detailed evidence: `SINGLE_PRODUCTION_ARCHITECTURE.md`, `VERCEL_PROJECT_AUDIT.md`, `RENDER_PRODUCTION_AUDIT.md`, `PRODUCTION_SMOKE_TEST_REPORT.md`, and `PRODUCTION_DEPLOYMENT_REPORT.md`.

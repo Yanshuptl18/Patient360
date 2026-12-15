@@ -1,16 +1,16 @@
 # Deployment Verification Report
 
-| Check | Result | Evidence / limitation |
-|---|---|---|
-| Vercel configuration | PASS (static review) | Root `vercel.json` builds `frontend/dist`, routes `/api/*` and `/health*` to the Render backend, and falls back to SPA entry point. |
-| Render configuration | PASS (static review) | `render.yaml` binds Uvicorn to `0.0.0.0:$PORT`, uses `/health/ready`, provisions PostgreSQL, and specifies persistent document storage and Qdrant settings. |
-| Production Vercel project(s) | BLOCKED | No provider account integration/credentials available to inspect project IDs, domains, duplicate deployments, build logs, or environment values. |
-| Render live service | BLOCKED | No provider account integration/credentials available to inspect deployment logs or effective environment configuration. |
-| Live frontend/backend smoke | NOT VERIFIED | Public endpoint fetch via available web tool failed; this is not evidence of application failure or success. |
-| Google Cloud deployment | PASS | No deployment initiated; deployment-only repository assets removed. |
-| Commit and branch push | PASS | Commit `8ba3ff4` is on `fix/patient360-production-deployment-cleanup`, based on fetched `origin/main`. |
-| Pull request | BLOCKED | GitHub API returned HTTP 403 (`Resource not accessible by integration`); `gh` CLI is unavailable. The branch is pushed and ready for a PR. |
-| Deployment | NOT TESTED | No deployment performed. |
-| CI on pushed branch | NOT TESTED | No workflow run was returned for the pushed commit; current workflow triggers only `main`, `master`, and `phase-6-release-validation`, and PR creation was blocked. |
+Updated 2026-12-15. This report describes the current merged `main` baseline and does not claim a production deployment.
 
-No secrets or production data were printed or modified.
+| Check | Result | Evidence / limit |
+|---|---|---|
+| PR #1 merged into `main` | **PASS** | GitHub PR state is closed/merged; merge commit `c5a972433905113bd3397158fd06881c1d3cdb29`. |
+| Local root Vercel config | **PASS (static only)** | Builds `frontend/dist` and routes API calls to documented Render host. Live project ownership and routing are unknown. |
+| Canonical Vercel project/domain | **BLOCKED** | No account-level project/domain/deployment evidence available. |
+| Checked-in Render blueprint | **FAIL** | Demo seeding/demo mode, SQLite, mock LLM, and no explicit health check, Qdrant credentials, or persistent storage. |
+| Live Render service/settings | **BLOCKED** | Render CLI DNS failure (`api.render.com`); earlier attempt reported expired token. |
+| PostgreSQL/Qdrant | **BLOCKED** | No live connectivity test or provider configuration. |
+| Frontend/backend public smoke | **BLOCKED** | Public fetch tool could not access the documented URLs. |
+| Local tests | **PASS** | See `TEST_RESULTS.md`; pytest required execution outside the Windows sandbox. |
+| Production deployment | **NOT DEPLOYED** | No deployment was initiated. |
+| Google Cloud deployment | **PASS (excluded)** | No Google Cloud deployment target or deployment action used. |

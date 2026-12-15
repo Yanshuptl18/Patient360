@@ -1,26 +1,31 @@
 # Test Results
 
+**Run date:** 2026-12-15
+**Revision tested:** merged baseline `c5a9724` (local verification; report-only changes made afterward)
+
+## Local checks
+
 | Check | Result | Details |
 |---|---|---|
-| `ruff check .` | PASS | All checks passed. |
-| `mypy backend` | PASS | No issues in 97 source files after declaring pytesseract. |
-| `pytest -vv --tb=short` | PASS | 195 passed, 0 failed, 0 skipped, 0 errors in 20.54s after the CI fix. |
-| Isolated formerly hanging test | PASS | `tests/integration/test_agent_workflow.py::test_agent_workflow_full_lifecycle` passed in 1.03s outside the sandbox. |
-| Frontend `npm run type-check` | PASS | TypeScript completed successfully. |
-| Frontend `npm run test` | PASS | 7 files, 21 tests passed. |
-| Frontend `npm run build` | PASS | Vite production bundle built successfully. |
-| Docker Compose / image build | NOT TESTED | Docker daemon availability not confirmed in this pass. |
-| Playwright against production | BLOCKED | Provider/service account access unavailable; no production workflow run. |
-| Production smoke checks | NOT TESTED | Live endpoint fetch was inaccessible through the available web tool. |
+| `ruff check .` | **PASS** | All checks passed. |
+| `mypy backend` | **PASS** | No issues in 97 source files. |
+| `pytest -vv --tb=short` | **PASS** | 195 passed, 0 failed, 0 skipped/errors; 20.57 seconds. One Starlette/AnyIO deprecation warning. Windows sandbox run stalled on the first loopback integration test; rerun outside the sandbox completed. |
+| `npm run type-check` | **PASS** | TypeScript completed successfully. |
+| `npm run test` | **PASS** | 7 files, 21 tests passed. |
+| `npm run build` | **PASS** | Vite production bundle built successfully. |
+| `docker compose -f deployment/docker-compose.prod.yml config --quiet` | **PASS WITH WARNINGS** | Configuration parsed. Local `SECRET_KEY` and `GEMINI_API_KEY` were unset and defaulted blank for this validation; Compose also warned `version` is obsolete. No secrets were printed. |
+| `git diff --check` | **PASS** | No whitespace errors at time of verification; rerun after final report edits. |
+| Production configuration correctness | **FAIL (checked-in Render blueprint)** | Current `render.yaml` enables demo mode/seeding, SQLite and mock LLM, and does not define Qdrant credentials, durable document storage, or a health check. See `RENDER_PRODUCTION_AUDIT.md`. |
+| Live Vercel/Render/PostgreSQL/Qdrant checks | **BLOCKED** | Provider account access unavailable; public URL fetches were inaccessible. No production data or accounts were touched. |
+| Docker image build | **NOT TESTED** | Compose parse only; no image build executed. |
+| Production end-to-end workflows/performance | **NOT TESTED** | Must be run against verified live providers using synthetic accounts/documents. |
 
-Pytest totals: 195 passed, 0 failed, 0 skipped, 0 errors, 0 not executed. One Starlette/AnyIO deprecation warning was emitted.
+## Coverage represented by local suite
 
-## GitHub PR check investigation
+The passing backend suite includes auth/token expiry, document validation and access isolation, ingestion/jobs, patient isolation, hybrid and vector retrieval, grounded RAG and citations, OCR/text extraction, and security checks, using local test fixtures. These passes do not verify production database connectivity, provider credentials, durable storage, worker behavior, or live frontend-to-backend communication.
 
-- PR #1 head before this fix: `186245cb1d1603354d89400cc8a25479232f50a3`.
-- Failed run: `49567167482`; failed job `Backend Linting & Static Type Safety` (`152622443524`).
-- CI used Ubuntu 26.04.1, CPython 3.11.18, Ruff 0.17.7, and MyPy 2.4.1. Ruff passed. MyPy failed at `backend/ingestion/ocr.py:121` with `import-not-found` for `pytesseract` and an unused `import-untyped` ignore.
-- Root cause: `pytesseract` was absent from `requirements.txt`; it was installed in the developer environment, masking the CI dependency gap. The ignore did not suppress the missing-module error.
-- Fix: declare `pytesseract>=0.3.10,<0.4.0` as a runtime OCR dependency. Retain the narrow `import-untyped` ignore because this distribution has no type stubs/`py.typed`; after installation MyPy reports `import-untyped`, not `import-not-found`.
-- Local checks previously passed because the local virtual environment already had pytesseract installed while GitHub Actions installs the declared requirements.
-- Post-fix GitHub PR workflow run `49568777459` at code commit `4cef2c27de7d48ba1dee605637ca0ec65d86e678`: PASS. Backend lint/type safety, backend unit/integration tests, frontend TypeScript/Vite, Docker/Compose validation, and both Vercel statuses completed successfully.
+The passing frontend suite verifies existing React/auth/API/UI unit coverage and a production Vite build. It does not exercise the live Vercel rewrite or Render service.
+
+## GitHub Actions
+
+The repository workflow defines Ruff, MyPy, backend pytest, frontend build, and Docker Compose configuration checks. GitHub PR #1 is confirmed merged into `main`. The GitHub connector returned no workflow run or status checks for the merge commit queried. A previous successful PR check run is documented in the historical report, but it is not treated as a current-main run. CI for this consolidation branch is pending its push/PR.
