@@ -29,7 +29,7 @@ COPY --from=builder /build/dist /usr/share/nginx/html
 # Copy production Nginx reverse proxy configuration template
 COPY deployment/nginx/nginx.conf.template /etc/nginx/templates/default.conf.template
 
-# Default Cloud Run port and backend URL fallback
+# Default container port and backend URL fallback
 ENV PORT=8080
 ENV BACKEND_URL=http://backend:8000
 
