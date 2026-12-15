@@ -1,7 +1,7 @@
 # Render Production Audit
 
-**Date:** 2026-12-15  
-**Intended API URL:** `https://patient360-backend.onrender.com`  
+**Date:** 2026-12-15
+**Intended API URL:** `https://patient360-backend.onrender.com`
 **Live provider audit:** **BLOCKED** — Render CLI could not reach `api.render.com` because DNS lookup failed; a prior CLI attempt in this session also reported an expired token. No live service settings or secrets were retrieved.
 
 ## Checked-in `render.yaml` review

@@ -1,6 +1,6 @@
 # Production Smoke Test Report
 
-**Date:** 2026-12-15  
+**Date:** 2026-12-15
 **Overall:** **BLOCKED** — production endpoints could not be reached by available inspection tools and provider credentials were unavailable. No synthetic account or document was created in production.
 
 ## Endpoint checks

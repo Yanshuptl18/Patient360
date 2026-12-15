@@ -1,6 +1,6 @@
 # Vercel Project Audit
 
-**Date:** 2026-12-15  
+**Date:** 2026-12-15
 **Status:** **BLOCKED** for account-level audit; repository configuration reviewed.
 
 ## Evidence available

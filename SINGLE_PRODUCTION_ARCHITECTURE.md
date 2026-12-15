@@ -1,7 +1,7 @@
 # Patient360 Single Production Architecture
 
-**Audit date:** 2026-12-15  
-**Repository baseline:** `main` at `c5a972433905113bd339bbe3002a27cc009b2c82` (PR #1 merged)  
+**Audit date:** 2026-12-15
+**Repository baseline:** `main` at `c5a972433905113bd339bbe3002a27cc009b2c82` (PR #1 merged)
 **Current work branch:** `codex/patient360-single-production`
 
 ## Intended topology
