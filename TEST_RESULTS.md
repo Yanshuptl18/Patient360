@@ -1,7 +1,7 @@
 # Test Results
 
 **Run date:** 2026-12-15
-**Revision:** working tree based on `d052a84` on `codex/patient360-single-production` (Phase 3 fixes are uncommitted in this report)
+**Revision:** `89ce9e810d40b4f141b0d3813a539116b3c341db` on `codex/patient360-single-production`
 
 ## Local checks
 
@@ -15,14 +15,14 @@
 | `npm run build` | **PASS** | Vite production bundle built successfully. |
 | `docker compose -f deployment/docker-compose.prod.yml config --quiet` | **PASS WITH WARNINGS** | Parsed successfully. Unset local `SECRET_KEY` and `GEMINI_API_KEY` defaulted blank; Compose also noted obsolete `version`. No values were printed. |
 | Render blueprint YAML parse | **PASS** | `render.yaml` parses; it requires production provider settings, removes demo seeding, and targets `/api/v1/health/ready`. |
-| `git diff --check` | **PASS** | No whitespace errors at the last check; rerun after final documentation edits. |
+| `git diff --check` | **PASS** | No whitespace errors before commit. |
 | Production safety guards | **PASS (local code)** | Reject unsafe demo/debug, SQLite, missing Qdrant credentials, non-explicit CORS origins, mock LLM, and unsafe persistent paths; production DB/Qdrant failures do not fall back; readiness returns 503 when checks fail; production does not auto-create schema or Qdrant collections. |
 | Live Render production readiness | **FAIL** | Current service still reports SQLite, embedded Qdrant with 0 vectors, local non-durable storage, and mock LLM. `/api/v1/health/ready` returns 404. Live start command runs demo seeding. Latest deploy failed; no changes deployed. |
 | Vercel project consolidation | **BLOCKED** | Two projects currently create production aliases/checks. `frontend` is the proposed canonical project; no alias or provider automation was changed. |
 | PostgreSQL/Qdrant live connectivity | **FAIL** | Render health reports SQLite and embedded Qdrant; provider connectivity is not established. |
 | Production end-to-end workflows | **NOT TESTED** | No production accounts/documents were created. Live auth, upload/OCR, ingestion, retrieval, citations, persistence, and user isolation remain unverified. |
 | Docker image build | **NOT TESTED** | Compose config parse only. |
-| GitHub Actions before current changes | **PASS (prior revision only)** | Run #30 passed all four jobs and the PR showed 7/7 successful checks before the current Phase 3 changes. New code/report changes still need a fresh Actions run. |
+| GitHub Actions on current code revision | **PASS** | Actions run `49591097106` completed all four jobs successfully. Both Vercel deployment statuses completed successfully; the feedback check found no unresolved comments. |
 
 ## Coverage and limits
 
