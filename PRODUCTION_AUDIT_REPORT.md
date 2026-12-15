@@ -22,5 +22,5 @@
 ## Remaining risks and limitations
 
 - Production health endpoint and Vercel site could not be fetched with the available web tool. This is NOT VERIFIED, not a pass.
-- Integration work is isolated on `fix/patient360-production-deployment-cleanup`, created from fetched `origin/main`; it has not been pushed or deployed.
+- Integration work is isolated on `fix/patient360-production-deployment-cleanup`, created from fetched `origin/main` and pushed. GitHub's connected integration rejected PR creation with HTTP 403; no deployment was performed.
 - Vercel has one local project configuration. Whether multiple Vercel projects exist and which should serve production requires provider account access.
