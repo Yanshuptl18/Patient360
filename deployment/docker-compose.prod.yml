@@ -51,14 +51,18 @@ services:
     restart: unless-stopped
     environment:
       ENVIRONMENT: production
+      DEBUG: "false"
+      DEMO_MODE: "false"
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-patient360_user}:${POSTGRES_PASSWORD:-patient360_production_password}@postgres:5432/${POSTGRES_DB:-patient360_db}
       QDRANT_HOST: qdrant
       QDRANT_PORT: 6333
       SECRET_KEY: ${SECRET_KEY}
       LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
       GEMINI_API_KEY: ${GEMINI_API_KEY}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
-      LLM_FALLBACK_TO_MOCK: "true"
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash-lite}
+      ALLOW_MOCK_IN_PRODUCTION: "false"
+      LLM_FALLBACK_TO_MOCK: "false"
+      STORAGE_MODE: ephemeral
       STORAGE_LOCAL_PATH: /app/storage/documents
     volumes:
       - document_prod_storage:/app/storage/documents

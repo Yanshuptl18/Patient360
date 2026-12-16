@@ -78,17 +78,24 @@ jobs:
         working-directory: ./frontend
         run: npm ci
 
+      - name: Run Frontend Type Check & Unit Tests
+        working-directory: ./frontend
+        run: |
+          npm run type-check
+          npm run test
+
       - name: Build Production Frontend
         working-directory: ./frontend
         run: npm run build
 
   deployment-config-validation:
-    name: Production Docker & Compose Configuration Validation
+    name: Production Docker & Deployment Config Validation
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Validate Docker Compose Production Specification
+      - name: Validate Vercel JSON & Docker Compose Production Specification
         run: |
+          python3 -m json.tool frontend/vercel.json > /dev/null
           docker compose -f deployment/docker-compose.prod.yml config --quiet
