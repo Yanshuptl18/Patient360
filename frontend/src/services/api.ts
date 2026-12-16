@@ -166,7 +166,7 @@ export const api = {
       return data;
     },
     async upload(formData: FormData): Promise<Document> {
-      const { data } = await apiClient.post<Document>('/api/v1/documents', formData, {
+      const { data } = await apiClient.post<Document>('/api/v1/documents/upload', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       return data;
@@ -184,7 +184,7 @@ export const api = {
       return data;
     },
     getDownloadUrl(docId: string): string {
-      return `/api/v1/documents/${docId}/file`;
+      return `${API_BASE_URL}/api/v1/documents/${docId}/download`;
     },
     async getVectorStats(): Promise<VectorStatsResponse> {
       const { data } = await apiClient.get<VectorStatsResponse>('/api/v1/vector/stats');
