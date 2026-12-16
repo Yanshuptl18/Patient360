@@ -1,10 +1,11 @@
 """Patient360: FastAPI Application Entrypoint."""
 
+import hmac
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 import backend.models  # noqa: F401 (register models with Base)
@@ -50,13 +51,14 @@ app = FastAPI(
 # Configure Prometheus Metrics Middleware
 app.add_middleware(MetricsMiddleware)
 
-# Configure CORS Middleware
+# Configure CORS Middleware with explicit methods and headers
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
+    allow_origin_regex=settings.CORS_ORIGIN_REGEX or None,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Requested-With", "X-Metrics-Token"],
 )
 
 # Register Custom Exception Handlers
@@ -85,7 +87,48 @@ def basic_health() -> dict[str, str]:
     return {"status": "OK", "version": settings.VERSION}
 
 
+@app.get("/health/live", tags=["System Health"])
+def root_live() -> dict[str, str]:
+    """Root liveness probe."""
+    return {"status": "alive", "version": settings.VERSION}
+
+
+@app.get("/health/ready", tags=["System Health"])
+def root_ready(response: Response) -> object:
+    """Root readiness probe delegating to API v1 health probe."""
+    from backend.api.v1.health import get_health
+
+    return get_health(response)
+
+
+@app.get("/health/release", tags=["System Health"])
+def root_release() -> dict[str, str | bool]:
+    """Root safe release-identity endpoint."""
+    from backend.api.v1.health import get_release_info
+
+    return get_release_info()
+
+
 @app.get("/metrics", tags=["Observability"], include_in_schema=True)
-def get_prometheus_metrics() -> Response:
-    """Prometheus exposition endpoint for telemetry scrapers."""
+def get_prometheus_metrics(
+    authorization: str | None = Header(default=None),
+    x_metrics_token: str | None = Header(default=None),
+) -> Response:
+    """Prometheus exposition endpoint, guarded in production by token or admin JWT."""
+    if settings.is_production:
+        if settings.METRICS_AUTH_TOKEN and x_metrics_token:
+            if hmac.compare_digest(x_metrics_token, settings.METRICS_AUTH_TOKEN):
+                return generate_prometheus_response()
+        if authorization and authorization.lower().startswith("bearer "):
+            from backend.core.security import decode_token
+
+            token = authorization.split(" ", 1)[1].strip()
+            try:
+                payload = decode_token(token)
+            except Exception as exc:
+                raise HTTPException(status_code=401, detail="Invalid authentication token.") from exc
+            if payload.get("role") in {"admin", "hospital_admin"}:
+                return generate_prometheus_response()
+            raise HTTPException(status_code=403, detail="Administrative role required for metrics.")
+        raise HTTPException(status_code=401, detail="Metrics authentication required in production.")
     return generate_prometheus_response()

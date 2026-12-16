@@ -77,6 +77,9 @@ def create_sample_pdf(file_path: Path, title: str, pages_text: list[str]) -> tup
 
 def seed_demo_data(override_session: Session | None = None) -> None:
     """Populates the database and vector store with complete synthetic demonstration cohorts."""
+    if settings.ENVIRONMENT == "production":
+        raise RuntimeError("Synthetic demo data seeding is strictly prohibited in production environments.")
+
     active_engine = engine
     active_session_factory = SessionLocal
 

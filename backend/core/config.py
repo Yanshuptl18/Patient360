@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     CORS_ORIGINS: list[str] = Field(
         default=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000"]
     )
+    CORS_ORIGIN_REGEX: str = ""
+    GIT_COMMIT_SHA: str = ""
+    METRICS_AUTH_TOKEN: str = ""
 
     # Security & Authentication
     SECRET_KEY: str = "patient360_development_insecure_secret_key_change_in_production_32chars"
@@ -64,17 +67,18 @@ class Settings(BaseSettings):
     # LLM Provider Configuration (Multi-Provider Gateway: Mock, Gemini, Ollama)
     LLM_PROVIDER: Literal["mock", "gemini", "ollama", "openai", "claude"] = "mock"
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_MODEL: str = "gemini-2.5-flash-lite"
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "qwen3:4b"
     OLLAMA_TIMEOUT_SECONDS: int = 60
-    LLM_FALLBACK_TO_MOCK: bool = True
+    LLM_FALLBACK_TO_MOCK: bool = False
     ALLOW_MOCK_IN_PRODUCTION: bool = False
     STRICT_PRODUCTION_LLM: bool = True
     OPENAI_API_KEY: str = ""
     ANTHROPIC_API_KEY: str = ""
 
     # Document Storage Configuration
+    STORAGE_MODE: Literal["persistent", "ephemeral"] = "persistent"
     STORAGE_LOCAL_PATH: str = "./storage/documents"
     MAX_UPLOAD_SIZE_MB: int = 25
     MAX_CONTEXT_TOKENS: int = 2000
@@ -128,15 +132,28 @@ class Settings(BaseSettings):
                     or is_loopback
                 ):
                     raise ValueError("CORS_ORIGINS must contain explicit HTTPS production frontend origins only.")
+            if self.CORS_ORIGIN_REGEX:
+                if not self.CORS_ORIGIN_REGEX.startswith("^https://") or self.CORS_ORIGIN_REGEX in {"^https://.*$", "^https://.*"}:
+                    raise ValueError(
+                        "CORS_ORIGIN_REGEX must be an anchored HTTPS origin pattern (e.g. ^https://patient360-.*\\.vercel\\.app$)."
+                    )
             normalized_storage_path = self.STORAGE_LOCAL_PATH.replace("\\", "/")
             storage_parts = PurePosixPath(normalized_storage_path).parts
-            if (
-                not PurePosixPath(normalized_storage_path).is_absolute()
-                or storage_parts[:3] != ("/", "var", "data")
-                or len(storage_parts) < 4
-                or ".." in storage_parts
-            ):
-                raise ValueError("STORAGE_LOCAL_PATH must point to the attached Render persistent disk under /var/data/.")
+            if self.STORAGE_MODE == "persistent":
+                if (
+                    not PurePosixPath(normalized_storage_path).is_absolute()
+                    or storage_parts[:3] != ("/", "var", "data")
+                    or len(storage_parts) < 4
+                    or ".." in storage_parts
+                ):
+                    raise ValueError("STORAGE_LOCAL_PATH must point to the attached Render persistent disk under /var/data/.")
+            else:
+                if (
+                    not PurePosixPath(normalized_storage_path).is_absolute()
+                    or len(storage_parts) < 2
+                    or ".." in storage_parts
+                ):
+                    raise ValueError("Ephemeral production STORAGE_LOCAL_PATH must be a safe non-root absolute directory.")
 
             if self.LLM_PROVIDER == "mock":
                 raise ValueError("Mock LLM provider is strictly prohibited in production mode.")

@@ -29,6 +29,10 @@ SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"Bearer\s+[A-Za-z0-9_\-\.]{15,}", re.IGNORECASE), "Bearer [REDACTED_TOKEN]"),
     # JWT tokens
     (re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"), "[REDACTED_JWT]"),
+    # Database connection string passwords (e.g. postgresql+psycopg2://user:secret@host/db)
+    (re.compile(r"(postgresql(?:\+\w+)?://[^:\s/]+:)([^@\s]+)(@)", re.IGNORECASE), r"\1[REDACTED_PASSWORD]\3"),
+    # URL query parameter secrets (e.g. ?key=... or &token=...)
+    (re.compile(r"([?&](?:key|api_key|token|access_token)=)([^&\s]+)", re.IGNORECASE), r"\1[REDACTED_SECRET]"),
     # Key-value secret assignments in strings (e.g. key=xyz123)
     (
         re.compile(r"(api[_-]?key|secret|token|password)\s*[:=]\s*['\"]?([A-Za-z0-9_\-\.]{6,})['\"]?", re.IGNORECASE),

@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import backend.models  # noqa: F401
 from backend.core.config import settings
-from backend.core.database import Base
+from backend.core.database import Base, normalize_database_url
 
 config = context.config
 
@@ -22,7 +22,7 @@ target_metadata = Base.metadata
 
 
 def get_url() -> str:
-    return settings.DATABASE_URL or "sqlite:///./patient360_dev.db"
+    return normalize_database_url(settings.DATABASE_URL or "sqlite:///./patient360_dev.db")
 
 
 def run_migrations_offline() -> None:

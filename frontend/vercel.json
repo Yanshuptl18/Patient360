@@ -17,6 +17,10 @@
       "destination": "https://patient360-backend.onrender.com/health"
     },
     {
+      "source": "/health/(.*)",
+      "destination": "https://patient360-backend.onrender.com/health/$1"
+    },
+    {
       "source": "/docs",
       "destination": "https://patient360-backend.onrender.com/api/v1/docs"
     },

@@ -19,9 +19,19 @@ logger = logging.getLogger(__name__)
 Base = declarative_base()
 
 
+def normalize_database_url(db_url: str) -> str:
+    """Normalizes postgres:// and postgresql:// URLs to postgresql+psycopg2:// for SQLAlchemy 2.0."""
+    cleaned = db_url.strip()
+    if cleaned.startswith("postgres://"):
+        return "postgresql+psycopg2://" + cleaned[len("postgres://") :]
+    if cleaned.startswith("postgresql://"):
+        return "postgresql+psycopg2://" + cleaned[len("postgresql://") :]
+    return cleaned
+
+
 def _create_robust_engine() -> Engine:
     """Initializes a resilient SQLAlchemy engine with directory validation and fallbacks."""
-    db_url = settings.DATABASE_URL
+    db_url = normalize_database_url(settings.DATABASE_URL)
     engine_kwargs: dict[str, Any] = {"echo": False}
 
     if db_url.startswith("sqlite"):
@@ -37,6 +47,8 @@ def _create_robust_engine() -> Engine:
         engine_kwargs["pool_pre_ping"] = True
         engine_kwargs["pool_size"] = 5
         engine_kwargs["max_overflow"] = 10
+        engine_kwargs["pool_recycle"] = 300
+        engine_kwargs["pool_timeout"] = 10
 
     try:
         eng = create_engine(db_url, **engine_kwargs)
@@ -48,8 +60,12 @@ def _create_robust_engine() -> Engine:
             logger.error("Production database connection failed; refusing an ephemeral fallback database.")
             raise RuntimeError("Production PostgreSQL connection failed; application startup is blocked.") from err
 
+        from backend.audit.sanitizer import sanitize_text
+
+        safe_target = db_url.split("@")[-1] if "@" in db_url else db_url
+        safe_err = sanitize_text(str(err))
         logger.warning(
-            f"Configured database ({db_url}) initialization failed: {err}. "
+            f"Configured database ({safe_target}) initialization failed: {safe_err}. "
             "Engaging writeable local SQLite fallback."
         )
         fallback_path = Path(tempfile.gettempdir()) / "patient360_runtime.db"
