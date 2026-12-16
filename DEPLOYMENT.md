@@ -6,7 +6,7 @@
 - **Backend API:** Render at `https://patient360-backend.onrender.com`.
 - **Relational database:** the existing managed PostgreSQL provider, configured with `DATABASE_URL`.
 - **Vector database:** the existing Qdrant provider, configured with `QDRANT_URL`, `QDRANT_API_KEY`, and `QDRANT_COLLECTION_NAME`.
-- **Document storage:** a Render persistent disk mounted under `/var/data/` is required by the current local filesystem storage implementation.
+- **Document storage:** the zero-cost demo target (Render Free) has no persistent disk and uses ephemeral `/tmp/patient360_documents`. Uploaded PDFs are temporary; the curated synthetic PDFs in `demo_data/documents` are restored at startup. A Render persistent disk under `/var/data/` is optional only on paid plans.
 - **Background work:** ingestion uses an in-process `ThreadPoolExecutor`; it is not durable across process restarts and no separate worker is currently configured.
 
 Google Cloud is not an active, planned, or supported deployment target.
@@ -25,10 +25,10 @@ The checked-in `render.yaml` no longer seeds demo data or supplies SQLite/mock v
 2. The existing Qdrant URL and API key.
 3. An approved `CORS_ORIGINS` JSON array containing the official production Vercel origin.
 4. A supported real `LLM_PROVIDER` and its provider credential.
-5. A durable Render disk mounted under `/var/data/`, then set `STORAGE_LOCAL_PATH` below that mount.
+5. For the ₹0/month demo: no disk. Keep `STORAGE_MODE=ephemeral`, `STORAGE_LOCAL_PATH=/tmp/patient360_documents` and `EPHEMERAL_STORAGE_ACKNOWLEDGED=true`. Only if a paid disk is ever approved, mount it under `/var/data/` and switch to persistent mode.
 6. A strong production `SECRET_KEY` (Render-generated in the blueprint).
 
-The blueprint health check uses `/api/v1/health`. Detailed readiness now returns HTTP 503 when any required component is degraded. Production startup rejects demo mode, debug mode, SQLite, missing Qdrant configuration, mock LLM, localhost CORS origins, and storage outside the persistent-disk mount. Production database and Qdrant connection failures do not fall back to ephemeral services.
+The blueprint health check uses `/api/v1/health`. Detailed readiness now returns HTTP 503 when any required component is degraded. Production startup rejects demo mode, debug mode, SQLite, missing Qdrant configuration, mock LLM, and localhost CORS origins. When `STORAGE_MODE=persistent` it also requires the `/var/data` disk mount; the zero-cost demo instead uses explicitly acknowledged ephemeral storage (`EPHEMERAL_STORAGE_ACKNOWLEDGED=true`) and is reported as non-durable by the readiness probe. Production database and Qdrant connection failures do not fall back to ephemeral services.
 
 The current Render service is on the Free plan and no persistent disk is configured. Adding one may require a paid plan. Do not deploy the updated blueprint until the existing database/vector provider, durable storage, CORS, LLM, and production variables are confirmed in Render. No secrets should be copied into Git or chat.
 

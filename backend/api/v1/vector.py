@@ -47,14 +47,19 @@ def search_vector_embeddings(
 ) -> list[VectorSearchResultItem]:
     """
     Executes dense semantic similarity search over document chunks.
-    Enforces strict patient-level access boundaries if patient_id is specified.
+
+    The patient scope is mandatory and is always authorized server-side before any vector
+    query runs. The frontend-supplied ``patient_id`` is never trusted on its own, and the
+    vector store always receives a patient payload filter (there is no unfiltered mode).
     """
-    if request.patient_id:
-        # Enforce server-side patient isolation
-        if not check_user_patient_access(db, user=current_user, patient_id=request.patient_id, min_permission="read"):
-            raise AuthorizationError(
-                f"User '{current_user.email}' is not authorized to search patient dossier '{request.patient_id}'."
-            )
+    # Enforce server-side patient isolation for every request, including administrative
+    # personas: the requested dossier must exist in the caller's authorized scope.
+    if not check_user_patient_access(
+        db, user=current_user, patient_id=request.patient_id, min_permission="read"
+    ):
+        raise AuthorizationError(
+            f"User '{current_user.email}' is not authorized to search patient dossier '{request.patient_id}'."
+        )
 
     store = get_vector_store()
     results = store.search(

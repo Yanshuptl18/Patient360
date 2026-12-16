@@ -92,6 +92,24 @@ def check_user_patient_access(
     return True
 
 
+def get_authorized_patient_ids(db: Session, user: User) -> set[str] | None:
+    """Returns the patient ids a user may access, or ``None`` when the user is platform-wide.
+
+    Mirrors :func:`check_user_patient_access`: administrators are unrestricted, every other
+    user is limited to explicit ``user_patient_permissions`` grants. Used to constrain
+    cross-resource listings (for example research studies) to authorized dossiers.
+    """
+    if user.role in ("admin", "hospital_admin"):
+        return None
+
+    rows = (
+        db.query(UserPatientPermission.patient_id)
+        .filter(UserPatientPermission.user_id == user.id)
+        .all()
+    )
+    return {row[0] for row in rows}
+
+
 def list_authorized_patients(
     db: Session,
     user: User,

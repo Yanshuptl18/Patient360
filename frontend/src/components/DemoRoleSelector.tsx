@@ -143,6 +143,12 @@ export const DemoRoleSelector: React.FC<DemoRoleSelectorProps> = ({ onSuccess, o
         </div>
       )}
 
+      {/* Five predefined demo accounts. Every card is explicit demo access: the backend maps
+          the key to a fixed persona and never accepts a role, email, or user id from the client. */}
+      <div className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        Demo accounts · synthetic data only
+      </div>
+
       {/* Grid of 5 Demo Roles */}
       <div
         className={`grid gap-4 ${

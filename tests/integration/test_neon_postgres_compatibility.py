@@ -46,7 +46,7 @@ def test_alembic_upgrade_head_on_empty_database(tmp_path: Path) -> None:
     alembic_cfg = Config("alembic.ini")
     script_dir = ScriptDirectory.from_config(alembic_cfg)
     heads = script_dir.get_heads()
-    assert heads == ["81482697eea8"]
+    assert heads == ["3f7a9c1d2e40"]
 
     with patch.object(settings, "DATABASE_URL", db_url):
         command.upgrade(alembic_cfg, "head")

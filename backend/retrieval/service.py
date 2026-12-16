@@ -3,6 +3,7 @@
 import logging
 from typing import Any
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.core.config import settings
@@ -42,7 +43,7 @@ class HybridRetrievalService:
         chunks = (
             db.query(DocumentChunk, Document)
             .join(Document, DocumentChunk.document_id == Document.id)
-            .filter(Document.patient_id == patient_id)
+            .filter(Document.patient_id == patient_id, Document.is_deleted.is_(False))
             .all()
         )
         if not chunks:
@@ -67,6 +68,62 @@ class HybridRetrievalService:
         logger.info(
             f"Warmed in-memory BM25 index for patient '{patient_id}' with {len(bm25_docs)} chunks."
         )
+
+    def revalidate_chunks(
+        self,
+        db: Session,
+        patient_id: str,
+        results: list[HybridSearchResult],
+    ) -> list[HybridSearchResult]:
+        """Drops candidates that are no longer live, patient-owned SQL chunks.
+
+        Qdrant and BM25 cleanup is best-effort, so a soft-deleted or reassigned document can
+        still be returned by the indexes. Re-checking each ``(chunk_id, document_id)`` pair
+        against ``document_chunks``/``documents`` guarantees that only current, non-deleted,
+        correctly-attributed evidence reaches prompt assembly and citation extraction.
+        """
+        if not results:
+            return []
+
+        chunk_ids = [result.chunk_id for result in results]
+        try:
+            rows = (
+                db.query(DocumentChunk.id, DocumentChunk.document_id)
+                .join(Document, DocumentChunk.document_id == Document.id)
+                .filter(
+                    DocumentChunk.id.in_(chunk_ids),
+                    Document.patient_id == patient_id,
+                    Document.is_deleted.is_(False),
+                )
+                .all()
+            )
+        except SQLAlchemyError as exc:
+            # Fail closed: never assemble a prompt from candidates whose provenance cannot be
+            # verified. The caller will abstain rather than cite potentially deleted content.
+            logger.error(
+                "Chunk revalidation failed (%s); dropping all %d candidate(s).",
+                type(exc).__name__,
+                len(results),
+            )
+            try:
+                db.rollback()
+            except SQLAlchemyError:
+                pass
+            return []
+
+        valid_pairs = {(row[0], row[1]) for row in rows}
+        revalidated = [
+            result for result in results if (result.chunk_id, result.document_id) in valid_pairs
+        ]
+        dropped = len(results) - len(revalidated)
+        if dropped:
+            logger.warning(
+                "Revalidation dropped %d retrieved chunk(s) that were deleted, reassigned, "
+                "or no longer exist in SQL for patient '%s'.",
+                dropped,
+                patient_id,
+            )
+        return revalidated
 
     def search(
         self,
@@ -114,6 +171,19 @@ class HybridRetrievalService:
             k=rrf_k,
             top_k=rrf_top_k,
         )
+
+        # Revalidate merged candidates against authoritative SQL state before any prompt or
+        # citation sees them. Without a session we cannot prove provenance, so fail closed.
+        if db is None:
+            if hybrid_results:
+                logger.warning(
+                    "Hybrid retrieval called without a DB session; refusing %d unvalidated "
+                    "chunk(s).",
+                    len(hybrid_results),
+                )
+            hybrid_results = []
+        else:
+            hybrid_results = self.revalidate_chunks(db, patient_id, hybrid_results)
 
         rerank_latency_ms = 0
         rerank_applied = False

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from backend.api.deps import get_current_user, get_db, require_roles
 from backend.audit.service import log_audit_event
+from backend.core.config import settings
 from backend.core.exceptions import AuthorizationError
 from backend.models.user import User
 from backend.patients.deletion import cascade_delete_patient
@@ -129,4 +130,10 @@ def delete_patient_dossier(
     Atomically erases patient demographics, documents, chunks, vectors, and timeline events.
     Authorized for admin role only.
     """
+    if settings.DEMO_ACCOUNTS_ENABLED:
+        # A public demo exposes the administrative personas to anyone, so irreversible
+        # patient erasure must not be reachable from it.
+        raise AuthorizationError(
+            "Destructive patient deletion is disabled on the public demonstration deployment."
+        )
     return cascade_delete_patient(db=db, patient_id=id, current_user_id=current_user.id)

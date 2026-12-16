@@ -1,14 +1,17 @@
 """Document management and file upload API endpoints."""
 
+import contextlib
 import io
 from datetime import date
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from backend.api.deps import get_current_user, get_db
+from backend.core.config import settings
 from backend.core.exceptions import Patient360Exception
 from backend.documents.service import (
     delete_document,
@@ -35,6 +38,40 @@ from backend.schemas.document import (
 
 router = APIRouter()
 
+_UPLOAD_READ_CHUNK_BYTES = 1024 * 1024
+
+
+def _content_disposition(title: str) -> str:
+    """Builds a header-safe Content-Disposition value with an RFC 5987 UTF-8 filename.
+
+    Document titles are user-controlled. Quotes, backslashes, path separators, and CR/LF are
+    stripped so a crafted title cannot terminate the header or inject a second header.
+    """
+    cleaned = "".join(
+        char for char in title if char.isprintable() and char not in {'"', "\\", "/", "\r", "\n"}
+    ).strip()
+    cleaned = cleaned[:180] or "document.pdf"
+    ascii_fallback = cleaned.encode("ascii", "replace").decode("ascii").replace('"', "_")
+    encoded = quote(cleaned, safe="")
+    return f"inline; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded}"
+
+
+async def _read_upload_bounded(file: UploadFile, max_bytes: int) -> bytes:
+    """Reads an upload in bounded chunks, rejecting as soon as the byte limit is exceeded."""
+    buffer = bytearray()
+    while chunk := await file.read(_UPLOAD_READ_CHUNK_BYTES):
+        buffer.extend(chunk)
+        if len(buffer) > max_bytes:
+            raise Patient360Exception(
+                message=(
+                    f"File size exceeds maximum permitted limit of "
+                    f"{settings.MAX_UPLOAD_SIZE_MB} MB."
+                ),
+                code="FILE_TOO_LARGE",
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            )
+    return bytes(buffer)
+
 
 @router.post("/upload", response_model=DocumentUploadResponse, status_code=status.HTTP_202_ACCEPTED)
 async def upload_pdf_document(
@@ -54,7 +91,20 @@ async def upload_pdf_document(
     4. Computes SHA-256 and handles idempotent duplicate uploads.
     5. Saves file to partitioned local storage.
     """
-    file_bytes = await file.read()
+    if not patient_id:
+        raise Patient360Exception(
+            message="Documents must be associated with a patient dossier.",
+            code="PATIENT_REQUIRED",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+    try:
+        file_bytes = await _read_upload_bounded(file, max_bytes)
+    finally:
+        # Release the parser's spooled temporary file promptly, including on size rejection.
+        with contextlib.suppress(Exception):
+            await file.close()
     doc_title = title.strip() if title and title.strip() else (file.filename or "Untitled_Document.pdf")
 
     storage = get_storage()
@@ -140,9 +190,15 @@ def download_document_file(
             code="FILE_MISSING",
             status_code=404,
         ) from err
+    except OSError as err:
+        raise Patient360Exception(
+            message="Document storage is temporarily unavailable.",
+            code="STORAGE_UNAVAILABLE",
+            status_code=503,
+        ) from err
 
     headers = {
-        "Content-Disposition": f'inline; filename="{doc.title}"',
+        "Content-Disposition": _content_disposition(doc.title),
         "Content-Type": doc.mime_type,
     }
     return StreamingResponse(io.BytesIO(content), media_type=doc.mime_type, headers=headers)

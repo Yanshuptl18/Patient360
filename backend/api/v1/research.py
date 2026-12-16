@@ -37,7 +37,7 @@ def extract_research_study(
         db=db,
         document_id=document_id,
         force_reextract=True,
-        user_id=current_user.id,
+        user=current_user,
     )
     return ResearchStudyResponse.model_validate(study)
 
@@ -55,7 +55,9 @@ def list_research_studies(
     study_design: Annotated[str | None, Query()] = None,
 ) -> list[ResearchStudyResponse]:
     """Retrieves all indexed biomedical research studies and clinical guidelines."""
-    studies = service.list_studies(db=db, search=search, study_design=study_design)
+    studies = service.list_studies(
+        db=db, user=current_user, search=search, study_design=study_design
+    )
     return [ResearchStudyResponse.model_validate(s) for s in studies]
 
 
@@ -71,7 +73,7 @@ def get_research_study(
     service: Annotated[ResearchService, Depends(get_research_service)],
 ) -> ResearchStudyResponse:
     """Retrieves metadata and methodology parameters for an individual research study."""
-    study = service.get_study(db=db, study_id=study_id)
+    study = service.get_study(db=db, study_id=study_id, user=current_user)
     return ResearchStudyResponse.model_validate(study)
 
 
@@ -93,7 +95,7 @@ def compare_research_studies(
         db=db,
         study_ids=payload.study_ids,
         comparison_topic=payload.comparison_topic,
-        user_id=current_user.id,
+        user=current_user,
     )
 
 
@@ -116,5 +118,5 @@ def export_research_dossier(
         study_ids=payload.study_ids,
         comparison_topic=payload.comparison_topic,
         title=payload.title,
-        user_id=current_user.id,
+        user=current_user,
     )

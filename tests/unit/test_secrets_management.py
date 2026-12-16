@@ -50,7 +50,7 @@ def test_production_settings_rejects_insecure_key() -> None:
         SECRET_KEY=valid_key,
         DEBUG=False,
         DEMO_MODE=False,
-        DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360",
+        DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360?sslmode=require",
         QDRANT_URL="https://qdrant.example",
         QDRANT_API_KEY="qdrant-test-key",
         CORS_ORIGINS=["https://patient360.example"],
@@ -70,7 +70,7 @@ def test_production_settings_reject_sqlite_database() -> None:
             SECRET_KEY=generate_secure_secret_key(32),
             DEBUG=False,
             DEMO_MODE=False,
-            DATABASE_URL="sqlite:///./patient360.db",
+            DATABASE_URL="sqlite:///./patient360.db?sslmode=require",
             QDRANT_URL="https://qdrant.example",
             QDRANT_API_KEY="qdrant-test-key",
             CORS_ORIGINS=["https://patient360.example"],
@@ -87,7 +87,7 @@ def test_production_settings_reject_demo_mode() -> None:
             SECRET_KEY=generate_secure_secret_key(32),
             DEBUG=False,
             DEMO_MODE=True,
-            DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360",
+            DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360?sslmode=require",
             QDRANT_URL="https://qdrant.example",
             QDRANT_API_KEY="qdrant-test-key",
             CORS_ORIGINS=["https://patient360.example"],
@@ -104,7 +104,7 @@ def test_production_settings_reject_local_document_storage() -> None:
             SECRET_KEY=generate_secure_secret_key(32),
             DEBUG=False,
             DEMO_MODE=False,
-            DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360",
+            DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360?sslmode=require",
             QDRANT_URL="https://qdrant.example",
             QDRANT_API_KEY="qdrant-test-key",
             CORS_ORIGINS=["https://patient360.example"],
@@ -122,7 +122,7 @@ def test_production_settings_reject_unsafe_persistent_paths(storage_path: str) -
             SECRET_KEY=generate_secure_secret_key(32),
             DEBUG=False,
             DEMO_MODE=False,
-            DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360",
+            DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360?sslmode=require",
             QDRANT_URL="https://qdrant.example",
             QDRANT_API_KEY="qdrant-test-key",
             CORS_ORIGINS=["https://patient360.example"],
@@ -130,6 +130,66 @@ def test_production_settings_reject_unsafe_persistent_paths(storage_path: str) -
             LLM_PROVIDER="gemini",
             GEMINI_API_KEY="valid_mock_api_key_for_testing",
         )
+
+
+@pytest.mark.parametrize(
+    "database_url",
+    [
+        "postgresql+psycopg2://user:password@db.example:5432/patient360",
+        "postgresql+psycopg2://user:password@db.example:5432/patient360?sslmode=disable",
+        "postgresql+psycopg2://user:password@db.example:5432/patient360?sslmode=prefer",
+    ],
+)
+def test_production_settings_require_sslmode(database_url: str) -> None:
+    """Production requires sslmode=require in DATABASE_URL."""
+    with pytest.raises(ValueError, match="sslmode=require"):
+        Settings(
+            ENVIRONMENT="production",
+            SECRET_KEY=generate_secure_secret_key(32),
+            DEBUG=False,
+            DEMO_MODE=False,
+            DATABASE_URL=database_url,
+            QDRANT_URL="https://qdrant.example",
+            QDRANT_API_KEY="qdrant-test-key",
+            CORS_ORIGINS=["https://patient360.example"],
+            STORAGE_LOCAL_PATH="/var/data/patient360",
+            LLM_PROVIDER="gemini",
+            GEMINI_API_KEY="valid_mock_api_key_for_testing",
+        )
+
+
+def test_production_settings_accept_sslmode_require() -> None:
+    """Production accepts DATABASE_URL with sslmode=require."""
+    s = Settings(
+        ENVIRONMENT="production",
+        SECRET_KEY=generate_secure_secret_key(32),
+        DEBUG=False,
+        DEMO_MODE=False,
+        DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360?sslmode=require",
+        QDRANT_URL="https://qdrant.example",
+        QDRANT_API_KEY="qdrant-test-key",
+        CORS_ORIGINS=["https://patient360.example"],
+        STORAGE_LOCAL_PATH="/var/data/patient360",
+        LLM_PROVIDER="gemini",
+        GEMINI_API_KEY="valid_mock_api_key_for_testing",
+    )
+    assert "sslmode=require" in s.DATABASE_URL.lower()
+
+
+def test_production_settings_require_qdrant_api_key() -> None:
+    """Production requires QDRANT_API_KEY to be set."""
+    from unittest.mock import patch
+
+    from backend.core.config import settings
+    from backend.core.exceptions import Patient360Exception
+    from backend.vector.store import QdrantVectorStore
+
+    with (
+        patch.object(settings, "ENVIRONMENT", "production"),
+        patch.object(settings, "QDRANT_API_KEY", ""),
+    ):
+        with pytest.raises(Patient360Exception, match="QDRANT_API_KEY is required in production mode"):
+            QdrantVectorStore()
 
 
 @pytest.mark.parametrize(
@@ -143,7 +203,7 @@ def test_production_settings_reject_non_explicit_cors_origins(origin: str) -> No
             SECRET_KEY=generate_secure_secret_key(32),
             DEBUG=False,
             DEMO_MODE=False,
-            DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360",
+            DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360?sslmode=require",
             QDRANT_URL="https://qdrant.example",
             QDRANT_API_KEY="qdrant-test-key",
             CORS_ORIGINS=[origin],

@@ -23,6 +23,7 @@ def test_production_qdrant_failure_does_not_use_embedded_fallback() -> None:
 
     with (
         patch.object(vector_store.settings, "ENVIRONMENT", "production"),
+        patch.object(vector_store.settings, "QDRANT_API_KEY", "test-qdrant-key"),
         patch("backend.vector.store.get_embedding_provider", return_value=type("Embedder", (), {"dimensions": 384})()),
         patch("backend.vector.store.QdrantClient", side_effect=RuntimeError("qdrant unavailable")),
         pytest.raises(Patient360Exception, match="Production Qdrant connection failed"),

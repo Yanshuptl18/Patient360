@@ -103,13 +103,33 @@ def check_storage_health() -> tuple[bool, int, str]:
                 return False, 0, "Production document storage is not on the attached persistent disk"
             if not os.path.ismount(persistent_root):
                 return False, 0, "Render persistent disk is not mounted at /var/data"
+
         test_file = storage_dir / ".probe_check.tmp"
         test_file.write_text("probe")
         test_file.unlink()
         latency_ms = int((time.perf_counter() - start) * 1000)
+
+        if settings.is_production and settings.STORAGE_MODE != "persistent":
+            # Ephemeral storage is writable but NOT durable. It is only reported as usable when
+            # the zero-cost demo explicitly acknowledges the trade-off; the message always says
+            # so, and it is never described as persistent.
+            if settings.EPHEMERAL_STORAGE_ACKNOWLEDGED:
+                return (
+                    True,
+                    latency_ms,
+                    "Ephemeral document storage is writable but NOT durable across restarts; "
+                    "user uploads may disappear and curated demo documents are restored at startup.",
+                )
+            return (
+                False,
+                latency_ms,
+                "Ephemeral document storage is active (not durable across restarts). "
+                "Attach a persistent disk, or set EPHEMERAL_STORAGE_ACKNOWLEDGED=true only for a "
+                "zero-cost demo.",
+            )
+
         if settings.is_production:
-            mode_label = "Persistent" if settings.STORAGE_MODE == "persistent" else "Ephemeral"
-            return True, latency_ms, f"{mode_label} document storage is writable"
+            return True, latency_ms, "Persistent document storage is writable"
         return True, latency_ms, "Local storage is writable"
     except Exception as exc:
         latency_ms = int((time.perf_counter() - start) * 1000)

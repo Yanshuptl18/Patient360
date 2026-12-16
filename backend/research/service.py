@@ -3,13 +3,17 @@
 import datetime
 import logging
 
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, or_
+from sqlalchemy.orm import Query, Session
 
 from backend.audit.service import log_audit_event
 from backend.core.exceptions import EntityNotFoundError
+from backend.documents.service import get_document
 from backend.models.chunk import DocumentChunk
 from backend.models.document import Document
 from backend.models.research import ResearchStudy
+from backend.models.user import User
+from backend.patients.service import get_authorized_patient_ids
 from backend.research.extractor import StudyParameterExtractor
 from backend.research.matrix import build_comparison_matrix, export_markdown_dossier
 from backend.schemas.research import (
@@ -26,20 +30,47 @@ class ResearchService:
     def __init__(self) -> None:
         self.extractor = StudyParameterExtractor()
 
+    @staticmethod
+    def _authorized_study_query(db: Session, user: User) -> Query[ResearchStudy]:
+        """Returns a ResearchStudy query limited to documents the user may read.
+
+        Administrators are unrestricted. Other users see studies from their authorized
+        patient dossiers plus the shared, non-patient research literature library. The
+        document join also excludes soft-deleted documents.
+        """
+        query = (
+            db.query(ResearchStudy)
+            .join(Document, ResearchStudy.document_id == Document.id)
+            .filter(Document.is_deleted.is_(False))
+        )
+        authorized_patient_ids = get_authorized_patient_ids(db, user)
+        if authorized_patient_ids is not None:
+            query = query.filter(
+                or_(
+                    Document.patient_id.in_(authorized_patient_ids),
+                    and_(
+                        Document.patient_id.is_(None),
+                        Document.doc_type == "research_paper",
+                    ),
+                )
+            )
+        return query
+
     def extract_study_from_document(
         self,
         db: Session,
         document_id: str,
+        user: User,
         force_reextract: bool = False,
-        user_id: str | None = None,
     ) -> ResearchStudy:
         """
         Extracts study parameters and trial methodologies from document chunks.
         Idempotent: updates existing ResearchStudy record if force_reextract is True.
+
+        The document is resolved through the document authorization service, so a user can
+        only extract from a dossier they may read (or shared research literature).
         """
-        doc = db.query(Document).filter(Document.id == document_id, Document.is_deleted.is_(False)).first()
-        if not doc:
-            raise EntityNotFoundError(f"Document with ID '{document_id}' not found.")
+        doc = get_document(db, document_id=document_id, current_user=user)
 
         existing = db.query(ResearchStudy).filter(ResearchStudy.document_id == document_id).first()
         if existing and not force_reextract:
@@ -96,7 +127,7 @@ class ResearchService:
             db=db,
             action="RESEARCH_STUDY_EXTRACTED",
             resource_type="research_study",
-            user_id=user_id,
+            user_id=user.id,
             resource_id=study.id,
             details={
                 "title": study.title,
@@ -110,11 +141,12 @@ class ResearchService:
     def list_studies(
         self,
         db: Session,
+        user: User,
         search: str | None = None,
         study_design: str | None = None,
     ) -> list[ResearchStudy]:
-        """Lists indexed biomedical research studies with optional filtering."""
-        query = db.query(ResearchStudy)
+        """Lists research studies visible to the user with optional filtering."""
+        query = self._authorized_study_query(db, user)
         if study_design and study_design.strip():
             query = query.filter(ResearchStudy.study_design == study_design.strip())
         if search and search.strip():
@@ -128,10 +160,16 @@ class ResearchService:
 
         return query.order_by(ResearchStudy.created_at.desc()).all()
 
-    def get_study(self, db: Session, study_id: str) -> ResearchStudy:
-        """Retrieves a single research study by ID or raises EntityNotFoundError."""
-        study = db.query(ResearchStudy).filter(ResearchStudy.id == study_id).first()
+    def get_study(self, db: Session, study_id: str, user: User) -> ResearchStudy:
+        """Retrieves a study the user is authorized to read, otherwise raises EntityNotFoundError."""
+        study = (
+            self._authorized_study_query(db, user)
+            .filter(ResearchStudy.id == study_id)
+            .first()
+        )
         if not study:
+            # Deliberately indistinguishable from a genuinely missing id: do not reveal the
+            # existence of another dossier's study.
             raise EntityNotFoundError(f"Research study with ID '{study_id}' not found.")
         return study
 
@@ -139,13 +177,23 @@ class ResearchService:
         self,
         db: Session,
         study_ids: list[str],
+        user: User,
         comparison_topic: str | None = None,
-        user_id: str | None = None,
     ) -> StudyComparisonMatrix:
-        """Constructs an Evidence Comparison Matrix contrasting the specified studies."""
-        studies = db.query(ResearchStudy).filter(ResearchStudy.id.in_(study_ids)).all()
-        if not studies:
+        """Constructs an Evidence Comparison Matrix validating access to every requested study."""
+        unique_ids = list(dict.fromkeys(study_ids))
+        if not unique_ids:
             raise EntityNotFoundError("None of the specified research studies were found.")
+
+        studies = (
+            self._authorized_study_query(db, user)
+            .filter(ResearchStudy.id.in_(unique_ids))
+            .all()
+        )
+        if len(studies) != len(unique_ids):
+            # Any missing or unauthorized id rejects the whole comparison so the response cannot
+            # mix another dossier's evidence into an otherwise authorized matrix.
+            raise EntityNotFoundError("One or more research studies were not found.")
 
         matrix = build_comparison_matrix(studies=studies, comparison_topic=comparison_topic)
 
@@ -153,7 +201,7 @@ class ResearchService:
             db=db,
             action="STUDIES_COMPARED",
             resource_type="research_matrix",
-            user_id=user_id,
+            user_id=user.id,
             details={
                 "studies_count": len(studies),
                 "topic": comparison_topic,
@@ -167,16 +215,16 @@ class ResearchService:
         self,
         db: Session,
         study_ids: list[str],
+        user: User,
         comparison_topic: str | None = None,
         title: str | None = None,
-        user_id: str | None = None,
     ) -> DossierExportResponse:
         """Generates and exports an executive evidence dossier in GitHub-flavored Markdown."""
         matrix = self.compare_studies(
             db=db,
             study_ids=study_ids,
             comparison_topic=comparison_topic,
-            user_id=user_id,
+            user=user,
         )
         dossier_title = title or f"Clinical Evidence Dossier: {matrix.comparison_topic}"
         markdown_text = export_markdown_dossier(matrix=matrix, custom_title=dossier_title)
@@ -185,7 +233,7 @@ class ResearchService:
             db=db,
             action="RESEARCH_DOSSIER_EXPORTED",
             resource_type="research_dossier",
-            user_id=user_id,
+            user_id=user.id,
             details={"studies_count": len(study_ids), "title": dossier_title},
         )
 

@@ -26,6 +26,10 @@ class Settings(BaseSettings):
     ENVIRONMENT: Literal["development", "testing", "production"] = "development"
     DEBUG: bool = True
     DEMO_MODE: bool = True
+    # Explicit opt-in for the fixed demo personas on a hosted deployment. Kept separate from
+    # DEMO_MODE because a production-configured demo must still reject dev OTP/demo seeding
+    # while allowing the five predefined synthetic demo identities to sign in.
+    DEMO_ACCOUNTS_ENABLED: bool = False
     EXPOSE_DEV_OTP: bool = False
     ALLOW_DEV_FALLBACKS: bool = False
 
@@ -82,8 +86,29 @@ class Settings(BaseSettings):
     # Document Storage Configuration
     STORAGE_MODE: Literal["persistent", "ephemeral"] = "persistent"
     STORAGE_LOCAL_PATH: str = "./storage/documents"
+    # Ephemeral storage is never durable. A zero-cost demo may explicitly acknowledge that
+    # (Render Free has no persistent disk) so readiness stays honest but does not fail the
+    # service; curated demo documents are restored from the repository at startup.
+    EPHEMERAL_STORAGE_ACKNOWLEDGED: bool = False
     MAX_UPLOAD_SIZE_MB: int = 25
     MAX_CONTEXT_TOKENS: int = 2000
+
+    # Application-level abuse controls (in-memory, per process)
+    RATE_LIMIT_ENABLED: bool = True
+    LOGIN_RATE_LIMIT_MAX_REQUESTS: int = Field(default=10, ge=1, le=100_000)
+    LOGIN_RATE_LIMIT_WINDOW_SECONDS: int = Field(default=60, ge=1, le=86_400)
+    RAG_RATE_LIMIT_MAX_REQUESTS: int = Field(default=30, ge=1, le=100_000)
+    RAG_RATE_LIMIT_WINDOW_SECONDS: int = Field(default=60, ge=1, le=86_400)
+    # Comma-separated IPs/CIDRs whose X-Forwarded-For header is trusted.
+    # Leave empty to ignore X-Forwarded-For entirely and use the socket peer address.
+    TRUSTED_PROXY_IPS: str = ""
+
+    # Interrupted background ingestion jobs older than this threshold are marked failed on recovery.
+    INGESTION_JOB_STALE_SECONDS: int = Field(default=900, ge=30, le=86_400)
+    # A claimed job owns a renewable lease. Other workers must not steal a job while its lease is
+    # valid, and a crashed worker's job becomes recoverable once the lease expires.
+    INGESTION_JOB_LEASE_SECONDS: int = Field(default=300, ge=30, le=86_400)
+    INGESTION_JOB_HEARTBEAT_SECONDS: int = Field(default=60, ge=1, le=3_600)
 
     # Clinical Safety & Emergency Advisory Configuration
     EMERGENCY_CONTACT_INFO: str = "emergency medical services (e.g., 911 in North America, 112 in the European Union, 999 in the UK / hospital rapid response team)"
@@ -116,6 +141,11 @@ class Settings(BaseSettings):
                 raise ValueError("ALLOW_DEV_FALLBACKS must be false in production mode.")
             if not self.DATABASE_URL.lower().startswith(("postgres://", "postgresql://", "postgresql+")):
                 raise ValueError("DATABASE_URL must use the existing managed PostgreSQL provider in production.")
+            if "sslmode=require" not in self.DATABASE_URL.lower():
+                raise ValueError(
+                    "DATABASE_URL must include sslmode=require in production mode. "
+                    "Managed PostgreSQL providers (e.g. Neon) require TLS for all connections."
+                )
             if not self.QDRANT_URL or not self.QDRANT_API_KEY:
                 raise ValueError("QDRANT_URL and QDRANT_API_KEY must be configured in production.")
             if not self.CORS_ORIGINS:

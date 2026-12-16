@@ -7,7 +7,13 @@ class VectorSearchRequest(BaseModel):
     """Payload for dense vector similarity queries."""
 
     query: str = Field(..., min_length=1, description="Natural language clinical search query")
-    patient_id: str | None = Field(default=None, description="Optional patient ID to isolate search")
+    # Required: an unscoped dense search would span every patient's vectors. There is no
+    # unrestricted search mode; administrative users must still name the patient scope.
+    patient_id: str = Field(
+        ...,
+        min_length=1,
+        description="Patient ID to isolate the search (required)",
+    )
     top_k: int = Field(default=5, ge=1, le=50, description="Maximum number of candidate chunks to retrieve")
     score_threshold: float = Field(default=0.0, ge=0.0, le=1.0, description="Minimum cosine similarity cutoff")
 

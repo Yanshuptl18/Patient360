@@ -227,6 +227,13 @@ export const api = {
         emitAuthExpired: false,
       });
     },
+    logout(): Promise<{ status: string; message: string }> {
+      return apiRequest<{ status: string; message: string }>('/api/v1/auth/logout', {
+        method: 'POST',
+        emitAuthExpired: false,
+        body: JSON.stringify({}),
+      });
+    },
     refreshToken(refreshToken: string): Promise<LoginResponse> {
       return apiRequest<LoginResponse>('/api/v1/auth/refresh', {
         method: 'POST',
@@ -341,7 +348,7 @@ export const api = {
     },
     vectorSearch(payload: {
       query: string;
-      patient_id?: string;
+      patient_id: string;
       top_k?: number;
       doc_type?: string;
       score_threshold?: number;

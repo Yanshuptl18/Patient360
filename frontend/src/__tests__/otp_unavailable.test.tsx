@@ -1,37 +1,25 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { AuthProvider } from '../features/auth/AuthContext';
 import { LoginModal } from '../features/auth/LoginModal';
 
-describe('LoginModal Production OTP Unavailable Handling', () => {
+/**
+ * Phase 9C product decision: the intended demo authentication path is the five predefined
+ * demo accounts only. Email OTP, registration, and email-verification UI must not appear.
+ */
+describe('LoginModal demo-first authentication', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.restoreAllMocks();
   });
 
-  it('displays clear error message when backend returns 503 OTP_UNAVAILABLE', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes('/api/v1/auth/demo-roles')) {
-        return new Response(JSON.stringify({ demo_mode: false, roles: [] }), { status: 200 });
-      }
-      if (url.includes('/api/v1/auth/otp/request')) {
-        return new Response(
-          JSON.stringify({
-            error: {
-              code: 'OTP_UNAVAILABLE',
-              message:
-                'Email OTP authentication is unavailable in production because no email delivery provider is configured.',
-            },
-          }),
-          { status: 503 }
-        );
-      }
-      return new Response(JSON.stringify({}), { status: 200 });
-    });
-    vi.stubGlobal('fetch', fetchMock);
+  it('offers the five demo accounts and no OTP or registration workflow', () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ demo_mode: true, roles: [] }), { status: 200 }))
+    );
 
     render(
       <AuthProvider>
@@ -39,15 +27,21 @@ describe('LoginModal Production OTP Unavailable Handling', () => {
       </AuthProvider>
     );
 
-    fireEvent.click(screen.getByText('Email OTP Login'));
-    const emailInput = screen.getByPlaceholderText('physician@hospital.org');
-    fireEvent.change(emailInput, { target: { value: 'clinician@hospital.org' } });
-    fireEvent.click(screen.getByText('Send Passcode'));
+    // The OTP / registration surfaces are gone from the demo flow.
+    expect(screen.queryByText(/Email OTP Login/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Register New Clinician/i)).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('physician@hospital.org')).not.toBeInTheDocument();
 
-    await waitFor(() => {
-      expect(
-        screen.getByText(/Email OTP authentication is unavailable in production/i)
-      ).toBeInTheDocument();
+    // All five predefined demo personas are available as demo accounts.
+    [
+      'Doctor',
+      'Nurse / Care Coordinator',
+      'Hospital Administrator',
+      'Patient',
+      'System Administrator',
+    ].forEach((name) => {
+      expect(screen.getByText(name)).toBeInTheDocument();
     });
+    expect(screen.getAllByText('Continue as Demo User')).toHaveLength(5);
   });
 });

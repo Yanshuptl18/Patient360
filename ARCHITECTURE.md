@@ -5,7 +5,7 @@
 - `frontend/` contains the React and TypeScript Vite single-page application.
 - `backend/` contains the FastAPI API, authentication, document handling, OCR/extraction, ingestion jobs, retrieval, RAG, and health probes.
 - PostgreSQL stores relational application data; Qdrant is the intended external vector store.
-- Document files use the configured local storage adapter. Production must mount a durable Render disk under `/var/data/`.
+- Document files use the configured local storage adapter. The zero-cost Render Free demo runs with ephemeral `/tmp` storage (no disk): uploaded PDFs may be lost on restart, while the curated synthetic demo PDFs in `demo_data/documents` are restored at startup. A durable Render disk under `/var/data/` is only an option on paid plans and is never claimed when no disk is attached.
 - Ingestion jobs currently run in the web service's in-process thread pool. They are not durable across restarts and there is no separate queue/worker service.
 
 ## Hosting

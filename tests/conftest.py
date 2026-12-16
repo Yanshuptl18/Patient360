@@ -11,6 +11,9 @@ from sqlalchemy.orm import Session
 os.environ["ENVIRONMENT"] = "testing"
 os.environ["DATABASE_URL"] = "sqlite:///./test_patient360.db"
 os.environ["LLM_PROVIDER"] = "mock"
+# Existing tests share a single TestClient peer address, so login/RAG limits are disabled by
+# default. Phase 9A regression tests explicitly enable the limiter to exercise the 429 path.
+os.environ["RATE_LIMIT_ENABLED"] = "false"
 
 from backend.auth.service import seed_default_users
 from backend.core.database import Base, SessionLocal, engine

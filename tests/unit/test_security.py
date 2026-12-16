@@ -36,6 +36,7 @@ def test_create_and_decode_access_token() -> None:
     assert payload["role"] == role
     assert payload["type"] == "access"
     assert "exp" in payload
+    assert payload["jti"]
 
 
 def test_create_and_decode_refresh_token() -> None:

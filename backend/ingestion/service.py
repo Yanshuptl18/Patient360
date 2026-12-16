@@ -1,18 +1,21 @@
 """Document ingestion service coordinating extraction, normalization, and semantic chunking."""
 
+import hashlib
 import logging
+import threading
 import uuid
 
 from sqlalchemy.orm import Session
 
 from backend.audit.service import log_audit_event
 from backend.core.exceptions import Patient360Exception
-from backend.documents.service import get_document
+from backend.documents.service import ensure_document_write_access, get_document
 from backend.documents.storage import DocumentStorageBackend
 from backend.ingestion.chunker import SemanticChunker
 from backend.ingestion.extractor import extract_pages_from_pdf
 from backend.ingestion.normalizer import normalize_clinical_text
 from backend.models.chunk import DocumentChunk
+from backend.models.document import Document
 from backend.models.user import User
 from backend.retrieval.bm25 import BM25Document, get_bm25_registry
 from backend.schemas.chunk import IngestionResponse
@@ -20,6 +23,44 @@ from backend.timeline.service import get_timeline_service
 from backend.vector.store import get_vector_store
 
 logger = logging.getLogger(__name__)
+
+# Fixed-size lock striping bounds memory while preventing concurrent ingestions of the same
+# document from interleaving SQL, vector-store, and BM25 writes within this process.
+_INGESTION_LOCK_STRIPES = [threading.RLock() for _ in range(256)]
+
+
+def _document_lock(document_id: str) -> threading.RLock:
+    digest = hashlib.sha256(document_id.encode("utf-8")).digest()
+    stripe = int.from_bytes(digest[:4], "big") % len(_INGESTION_LOCK_STRIPES)
+    return _INGESTION_LOCK_STRIPES[stripe]
+
+
+def _require_write_access(db: Session, user: User, document: Document) -> None:
+    """Rejects ingestion/recovery callers without write scope on the document."""
+    ensure_document_write_access(db, user, document)
+
+
+def _audit_ingestion_failure(
+    db: Session,
+    resource_id: str,
+    patient_id: str | None,
+    current_user: User,
+    error: str,
+) -> None:
+    """Best-effort failure audit that must not mask the original ingestion error."""
+    try:
+        log_audit_event(
+            db,
+            action="DOCUMENT_INGESTED",
+            resource_type="documents",
+            user_id=current_user.id,
+            resource_id=resource_id,
+            patient_id=patient_id,
+            status="FAILURE",
+            details={"error": error},
+        )
+    except Exception as audit_err:  # pragma: no cover - defensive logging path
+        logger.warning("Could not persist ingestion failure audit event: %s", audit_err)
 
 
 def ingest_document(
@@ -38,7 +79,27 @@ def ingest_document(
     6. Idempotently replaces existing chunks in the database.
     7. Updates status to 'completed' and writes audit log.
     """
+    with _document_lock(document_id):
+        return _ingest_document_locked(
+            db=db,
+            storage=storage,
+            document_id=document_id,
+            current_user=current_user,
+        )
+
+
+def _ingest_document_locked(
+    db: Session,
+    storage: DocumentStorageBackend,
+    document_id: str,
+    current_user: User,
+) -> IngestionResponse:
+    """Runs the ingestion pipeline while the caller holds the per-document stripe lock."""
     doc = get_document(db, document_id=document_id, current_user=current_user)
+    _require_write_access(db, current_user, doc)
+    doc_id = doc.id
+    doc_patient_id = doc.patient_id
+    doc_title = doc.title
 
     # 1. Update status to 'processing'
     doc.ingestion_status = "processing"
@@ -137,21 +198,25 @@ def ingest_document(
         db.commit()
         db.refresh(doc)
 
-        # 9. Audit event
-        log_audit_event(
-            db,
-            action="DOCUMENT_INGESTED",
-            resource_type="documents",
-            user_id=current_user.id,
-            resource_id=doc.id,
-            patient_id=doc.patient_id,
-            status="SUCCESS",
-            details={
-                "chunk_count": len(generated_chunks),
-                "total_tokens": total_tokens,
-                "pages_processed": len(pages),
-            },
-        )
+        # 9. Audit event. Best-effort: the document is already fully indexed and must not be
+        # rolled back and marked failed just because the audit write failed.
+        try:
+            log_audit_event(
+                db,
+                action="DOCUMENT_INGESTED",
+                resource_type="documents",
+                user_id=current_user.id,
+                resource_id=doc.id,
+                patient_id=doc.patient_id,
+                status="SUCCESS",
+                details={
+                    "chunk_count": len(generated_chunks),
+                    "total_tokens": total_tokens,
+                    "pages_processed": len(pages),
+                },
+            )
+        except Exception as audit_err:  # pragma: no cover - defensive logging path
+            logger.warning("Could not persist ingestion success audit event: %s", audit_err)
 
         logger.info(
             f"Document '{doc.title}' ({doc.id}) ingested: {len(generated_chunks)} chunks, "
@@ -167,34 +232,61 @@ def ingest_document(
             message=f"Successfully extracted {len(generated_chunks)} semantic chunks across {len(pages)} pages.",
         )
 
+    except FileNotFoundError as err:
+        logger.error(
+            "Original PDF for document '%s' (%s) is missing from storage: %s",
+            doc_title,
+            doc_id,
+            err,
+        )
+        db.rollback()
+        db.query(Document).filter(Document.id == doc_id).update(
+            {
+                Document.ingestion_status: "failed",
+                Document.error_message: "Original PDF file is missing from storage; re-upload the document.",
+            }
+        )
+        db.commit()
+        _audit_ingestion_failure(
+            db, doc_id, doc_patient_id, current_user, "Original PDF file is missing from storage."
+        )
+        raise Patient360Exception(
+            message="Original PDF file is missing from storage.",
+            code="FILE_MISSING",
+            status_code=404,
+        ) from err
+
     except Exception as err:
-        logger.error(f"Failed to ingest document '{doc.title}' ({doc.id}): {err}", exc_info=True)
-        # Rollback and clean up partial state to maintain relational and vector store consistency
+        logger.error("Failed to ingest document '%s' (%s): %s", doc_title, doc_id, err, exc_info=True)
+        # A failed commit leaves the session in a pending-rollback state. Roll back before
+        # issuing cleanup queries, otherwise the cleanup itself fails and the document is left
+        # marked recovery_required even when cleanup would have succeeded.
+        db.rollback()
+
         cleanup_succeeded = True
         try:
-            db.query(DocumentChunk).filter(DocumentChunk.document_id == doc.id).delete()
+            db.query(DocumentChunk).filter(DocumentChunk.document_id == doc_id).delete()
             vector_store = get_vector_store()
-            vector_store.delete_document_chunks(doc.id)
-            if doc.patient_id:
-                get_bm25_registry().delete_document_chunks(doc.patient_id, doc.id)
+            vector_store.delete_document_chunks(doc_id)
+            if doc_patient_id:
+                get_bm25_registry().delete_document_chunks(doc_patient_id, doc_id)
         except Exception as cleanup_err:
             cleanup_succeeded = False
-            logger.warning(f"Cleanup after failed ingestion for document {doc.id} encountered error: {cleanup_err}")
+            logger.warning(
+                "Cleanup after failed ingestion for document %s encountered error: %s",
+                doc_id,
+                cleanup_err,
+            )
 
-        doc.ingestion_status = "failed" if cleanup_succeeded else "recovery_required"
-        doc.error_message = str(err)
+        db.query(Document).filter(Document.id == doc_id).update(
+            {
+                Document.ingestion_status: "failed" if cleanup_succeeded else "recovery_required",
+                Document.error_message: str(err),
+            }
+        )
         db.commit()
 
-        log_audit_event(
-            db,
-            action="DOCUMENT_INGESTED",
-            resource_type="documents",
-            user_id=current_user.id,
-            resource_id=doc.id,
-            patient_id=doc.patient_id,
-            status="FAILURE",
-            details={"error": str(err)},
-        )
+        _audit_ingestion_failure(db, doc_id, doc_patient_id, current_user, str(err))
 
         raise Patient360Exception(
             message=f"Document ingestion failed: {err}",
@@ -217,26 +309,28 @@ def recover_document(
     4. Re-triggers ingest_document.
     5. Logs audit event DOCUMENT_RECOVERED.
     """
-    doc = get_document(db, document_id=document_id, current_user=current_user)
+    with _document_lock(document_id):
+        doc = get_document(db, document_id=document_id, current_user=current_user)
+        _require_write_access(db, current_user, doc)
 
-    # Purge any partial indices
-    db.query(DocumentChunk).filter(DocumentChunk.document_id == doc.id).delete()
-    vector_store = get_vector_store()
-    vector_store.delete_document_chunks(doc.id)
-    if doc.patient_id:
-        get_bm25_registry().delete_document_chunks(doc.patient_id, doc.id)
+        # Purge any partial indices
+        db.query(DocumentChunk).filter(DocumentChunk.document_id == doc.id).delete()
+        vector_store = get_vector_store()
+        vector_store.delete_document_chunks(doc.id)
+        if doc.patient_id:
+            get_bm25_registry().delete_document_chunks(doc.patient_id, doc.id)
 
-    doc.ingestion_status = "pending"
-    doc.error_message = None
-    db.commit()
-    db.refresh(doc)
+        doc.ingestion_status = "pending"
+        doc.error_message = None
+        db.commit()
+        db.refresh(doc)
 
-    result = ingest_document(
-        db=db,
-        storage=storage,
-        document_id=document_id,
-        current_user=current_user,
-    )
+        result = ingest_document(
+            db=db,
+            storage=storage,
+            document_id=document_id,
+            current_user=current_user,
+        )
 
     log_audit_event(
         db,

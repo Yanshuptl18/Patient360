@@ -121,6 +121,14 @@ export const DocumentUploadModal: React.FC<DocumentUploadModalProps> = ({
           </div>
         )}
 
+        <div className="mt-4 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex items-start space-x-2">
+          <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+          <span>
+            Uploads on this free demo are temporary and may be lost when the backend restarts
+            or redeploys. Do not upload real patient information.
+          </span>
+        </div>
+
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           {/* Dropzone */}
           <div

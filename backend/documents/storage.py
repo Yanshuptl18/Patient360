@@ -1,11 +1,14 @@
 """Local secure file storage adapter with path isolation and integrity verification."""
 
 import logging
+import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Protocol
 
 from backend.core.config import settings
+from backend.core.exceptions import Patient360Exception
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +44,27 @@ class DocumentStorage:
         partition_dir.mkdir(parents=True, exist_ok=True)
 
         target_file = partition_dir / f"{file_hash}.pdf"
-        target_file.write_bytes(content)
+        # Write to a temporary file in the same directory and atomically replace the target.
+        # A crash or disk-full condition therefore never leaves a truncated PDF that the download
+        # endpoint would later serve as if it were intact.
+        descriptor, temporary_name = tempfile.mkstemp(
+            dir=partition_dir,
+            prefix=f".{file_hash[:8]}-",
+            suffix=".tmp",
+        )
+        try:
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary_name, target_file)
+        except Exception:
+            try:
+                os.unlink(temporary_name)
+            except OSError:
+                pass
+            raise
+
         logger.debug(f"Saved file {file_hash[:8]} to {target_file}")
 
         # Return relative path using POSIX slashes
@@ -84,4 +107,12 @@ class DocumentStorage:
 
 def get_storage() -> DocumentStorageBackend:
     """Returns the configured storage adapter behind the service-facing protocol."""
-    return DocumentStorage()
+    try:
+        return DocumentStorage()
+    except OSError as exc:
+        logger.error("Document storage backend is unavailable: %s", type(exc).__name__)
+        raise Patient360Exception(
+            message="Document storage is temporarily unavailable.",
+            code="STORAGE_UNAVAILABLE",
+            status_code=503,
+        ) from exc

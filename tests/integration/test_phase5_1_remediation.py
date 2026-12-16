@@ -122,7 +122,7 @@ def test_env_example_and_production_compose_settings_alignment() -> None:
         ENVIRONMENT="production",
         DEBUG=False,
         DEMO_MODE=False,
-        DATABASE_URL="postgresql+psycopg2://patient360_user:strongpass@postgres:5432/patient360_db",
+        DATABASE_URL="postgresql+psycopg2://patient360_user:strongpass@postgres:5432/patient360_db?sslmode=require",
         QDRANT_URL="http://qdrant:6333",
         QDRANT_API_KEY="strong-qdrant-api-key",
         CORS_ORIGINS=["https://patient360.example.com"],

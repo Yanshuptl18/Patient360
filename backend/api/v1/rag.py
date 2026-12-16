@@ -7,7 +7,9 @@ from sqlalchemy.orm import Session
 
 from backend.api.deps import get_current_user, get_db
 from backend.audit.service import log_audit_event
+from backend.core.config import settings
 from backend.core.exceptions import AuthorizationError
+from backend.core.rate_limit import enforce_rate_limit
 from backend.models.user import User
 from backend.patients.service import check_user_patient_access
 from backend.rag.service import get_rag_service
@@ -32,6 +34,13 @@ def query_grounded_rag(
     Executes an evidence-grounded clinical query over a specific patient dossier.
     Enforces server-side patient isolation and logs audit telemetry.
     """
+    enforce_rate_limit(
+        request,
+        scope="rag:query",
+        limit=settings.RAG_RATE_LIMIT_MAX_REQUESTS,
+        window_seconds=settings.RAG_RATE_LIMIT_WINDOW_SECONDS,
+    )
+
     # 1. Enforce server-side tenant / patient-level authorization
     if not check_user_patient_access(
         db, user=current_user, patient_id=request_body.patient_id, min_permission="read"

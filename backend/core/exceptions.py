@@ -16,12 +16,14 @@ class Patient360Exception(Exception):
         code: str = "INTERNAL_ERROR",
         status_code: int = status.HTTP_500_INTERNAL_SERVER_ERROR,
         details: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ):
         super().__init__(message)
         self.message = message
         self.code = code
         self.status_code = status_code
         self.details = details or {}
+        self.headers = headers or {}
 
 
 class EntityNotFoundError(Patient360Exception):
@@ -102,6 +104,7 @@ def register_exception_handlers(app: FastAPI) -> None:
                     "timestamp": datetime.now(UTC).isoformat(),
                 }
             },
+            headers=exc.headers or None,
         )
 
     @app.exception_handler(Exception)

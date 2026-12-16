@@ -68,6 +68,16 @@ class QdrantVectorStore:
             self.is_embedded = True
         else:
             try:
+                # In production, QDRANT_API_KEY is mandatory: the vector store contains
+                # patient chunk content and metadata and must never be accessible without
+                # authentication.
+                if settings.is_production and not settings.QDRANT_API_KEY:
+                    raise Patient360Exception(
+                        message="QDRANT_API_KEY is required in production mode.",
+                        code="QDRANT_API_KEY_REQUIRED",
+                        status_code=503,
+                    )
+
                 # Attempt connection to configured Qdrant service or cloud cluster
                 if settings.QDRANT_URL or settings.QDRANT_HOST.startswith("http"):
                     target_url = settings.QDRANT_URL or settings.QDRANT_HOST
@@ -87,6 +97,8 @@ class QdrantVectorStore:
                 self.client.get_collections()
                 self.is_embedded = False
                 logger.info("Connected to Qdrant vector store service.")
+            except Patient360Exception:
+                raise
             except Exception as err:
                 if settings.is_production:
                     logger.error("Production Qdrant connection failed; refusing an in-memory vector store.")
@@ -210,29 +222,33 @@ class QdrantVectorStore:
     def search(
         self,
         query: str,
-        patient_id: str | None = None,
+        patient_id: str,
         top_k: int = 5,
         score_threshold: float = 0.0,
     ) -> list[VectorSearchResult]:
         """
-        Performs dense semantic similarity search with strict patient payload isolation.
+        Performs dense semantic similarity search with mandatory patient payload isolation.
+
+        ``patient_id`` is required: an unfiltered search would return chunks from every
+        patient. Callers that cannot establish a patient scope must not search at all.
         """
+        if not patient_id or not str(patient_id).strip():
+            raise ValueError("patient_id is required for vector search")
         if not query.strip():
             return []
 
         query_vector = self.embedder.embed_query(query)
 
-        # Enforce server-side patient payload filter if provided
-        query_filter: Filter | None = None
-        if patient_id:
-            query_filter = Filter(
-                must=[
-                    FieldCondition(
-                        key="patient_id",
-                        match=MatchValue(value=patient_id),
-                    )
-                ]
-            )
+        # Always enforce the server-side patient payload filter; never fall back to an
+        # unfiltered collection-wide search.
+        query_filter = Filter(
+            must=[
+                FieldCondition(
+                    key="patient_id",
+                    match=MatchValue(value=patient_id),
+                )
+            ]
+        )
 
         query_response = self.client.query_points(
             collection_name=self.collection_name,

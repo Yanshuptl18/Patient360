@@ -2,8 +2,24 @@
 #
 # Configure the external managed PostgreSQL, Qdrant Cloud cluster, approved
 # frontend origins, and GEMINI_API_KEY in the Render dashboard before deploying.
-# Free-tier storage uses ephemeral /tmp/patient360_documents; extracted clinical
-# text, chunks, and embeddings are persisted in PostgreSQL and Qdrant Cloud.
+#
+# ZERO-COST DEMO TARGET (Render Free): there is NO persistent disk. Uploaded PDFs
+# live in ephemeral /tmp storage and are lost on restart/redeploy. A curated set of
+# synthetic demo PDFs is kept in the repository (demo_data/documents) and restored
+# to storage at startup, so the demo documents always work. User uploads are
+# temporary and the UI says so. Do not claim /tmp is persistent.
+#
+# DEMO_ACCOUNTS_ENABLED exposes the five fixed synthetic demo identities. This is
+# only appropriate for a public demonstration deployment with synthetic data:
+# anyone can select any demo identity, including the administrative personas.
+# Set it to "false" for any non-demo deployment.
+#
+# TRUSTED_PROXY_IPS must be set to the proxy IP/CIDR(s) that connect to this service if
+# per-client rate limiting is required. Render terminates TLS at its proxy and forwards
+# X-Forwarded-For, but its proxy addresses are not stable or published. If the value is left
+# empty (the safe default), the backend ignores X-Forwarded-For and every user shares the
+# proxy socket address as the rate-limit key. For strict global limits across replicas, use a
+# shared API gateway or Redis-backed limiter.
 
 services:
   - type: web
@@ -15,6 +31,8 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: alembic upgrade head && exec uvicorn backend.main:app --host 0.0.0.0 --port $PORT --workers 1
     healthCheckPath: /api/v1/health/ready
+    # No disk on Render Free. Ephemeral /tmp storage is explicitly acknowledged below
+    # and is reported as non-durable by the readiness probe.
     envVars:
       - key: ENVIRONMENT
         value: production
@@ -22,6 +40,9 @@ services:
         value: "false"
       - key: DEMO_MODE
         value: "false"
+      # Public synthetic demo login (five fixed personas). Disable for real use.
+      - key: DEMO_ACCOUNTS_ENABLED
+        value: "true"
       - key: DATABASE_URL
         sync: false
       - key: QDRANT_URL
@@ -46,10 +67,15 @@ services:
         value: "false"
       - key: HF_HUB_DISABLE_XET
         value: "1"
+      # Render Free has no persistent disk: /tmp is ephemeral by definition.
       - key: STORAGE_MODE
         value: ephemeral
       - key: STORAGE_LOCAL_PATH
         value: /tmp/patient360_documents
+      - key: EPHEMERAL_STORAGE_ACKNOWLEDGED
+        value: "true"
+      - key: TRUSTED_PROXY_IPS
+        sync: false
       - key: METRICS_AUTH_TOKEN
         generateValue: true
       - key: SECRET_KEY

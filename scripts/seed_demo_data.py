@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from backend.auth.service import get_user_by_email, seed_default_users
 from backend.core.config import settings
 from backend.core.database import Base, SessionLocal, engine
+from backend.demo.restore import DEMO_DOCUMENTS, curated_pdf_bytes
 from backend.models.chunk import DocumentChunk
 from backend.models.document import Document
 from backend.models.patient import Patient, UserPatientPermission
@@ -437,12 +438,33 @@ def seed_demo_data(override_session: Session | None = None) -> None:
                 .first()
             )
             if not existing_doc:
-                doc_file = storage_dir / spec["filename"]
-                sha256, size_bytes = create_sample_pdf(doc_file, spec["title"], spec["pages"])
+                # Prefer the curated synthetic PDFs committed under demo_data/documents so the
+                # stored hash matches what the startup restoration can safely re-copy.
+                curated = next(
+                    (entry for entry in DEMO_DOCUMENTS if entry.title == spec["title"]), None
+                )
+                curated_bytes = curated_pdf_bytes(curated) if curated is not None else None
+                if curated_bytes is not None:
+                    sha256 = hashlib.sha256(curated_bytes).hexdigest()
+                    size_bytes = len(curated_bytes)
+                    pdf_bytes = curated_bytes
+                else:
+                    doc_file = storage_dir / spec["filename"]
+                    sha256, size_bytes = create_sample_pdf(doc_file, spec["title"], spec["pages"])
+                    pdf_bytes = doc_file.read_bytes()
+                    # The generated intermediate is replaced by the content-addressed copy below.
+                    doc_file.unlink(missing_ok=True)
+
+                relative_path = f"{sha256[:2]}/{sha256}.pdf"
+                target_file = storage_dir / relative_path
+                target_file.parent.mkdir(parents=True, exist_ok=True)
+                if not target_file.exists():
+                    target_file.write_bytes(pdf_bytes)
+
                 db_doc = Document(
                     patient_id=spec["patient_id"],
                     title=spec["title"],
-                    file_path=str(doc_file),
+                    file_path=relative_path,
                     file_hash_sha256=sha256,
                     file_size_bytes=size_bytes,
                     doc_type=spec["doc_type"],

@@ -5,7 +5,8 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-patient360_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-patient360_production_password}
+      # Required: no usable default credential is shipped for production.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
       POSTGRES_DB: ${POSTGRES_DB:-patient360_db}
     volumes:
       - postgres_prod_data:/var/lib/postgresql/data
@@ -26,6 +27,10 @@ services:
     image: qdrant/qdrant:latest
     container_name: patient360-prod-qdrant
     restart: unless-stopped
+    environment:
+      # Qdrant API key authentication. Must match QDRANT_API_KEY in the backend service.
+      # Qdrant is only reachable on the internal Compose network; no ports are published.
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?QDRANT_API_KEY must be set}
     volumes:
       - qdrant_prod_data:/qdrant/storage
     healthcheck:
@@ -51,14 +56,19 @@ services:
       ENVIRONMENT: production
       DEBUG: "false"
       DEMO_MODE: "false"
-      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-patient360_user}:${POSTGRES_PASSWORD:-patient360_production_password}@postgres:5432/${POSTGRES_DB:-patient360_db}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-patient360_user}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-patient360_db}
       QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
-      QDRANT_API_KEY: ${QDRANT_API_KEY:-change_me_qdrant_api_key}
+      # Required: no placeholder key is accepted.
+      QDRANT_API_KEY: ${QDRANT_API_KEY:?QDRANT_API_KEY must be set}
       CORS_ORIGINS: ${CORS_ORIGINS:-["https://patient360.example.com"]}
       CORS_ORIGIN_REGEX: ${CORS_ORIGIN_REGEX:-}
-      SECRET_KEY: ${SECRET_KEY}
+      # nginx is the only published ingress. Trust the Docker network range so the backend
+      # honors nginx's X-Forwarded-For instead of keying every client on the nginx container IP.
+      # Override if the Compose network uses a different subnet.
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-172.16.0.0/12}
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set}
       LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
-      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?GEMINI_API_KEY must be set}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash-lite}
       ALLOW_MOCK_IN_PRODUCTION: "false"
       LLM_FALLBACK_TO_MOCK: "false"

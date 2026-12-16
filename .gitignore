@@ -46,6 +46,8 @@ storage/
 uploads/
 *.pdf
 !tests/fixtures/*.pdf
+# Curated synthetic demo PDFs are intentionally versioned for the zero-cost demo restore.
+!demo_data/documents/*.pdf
 
 # Node & Frontend
 frontend/node_modules/

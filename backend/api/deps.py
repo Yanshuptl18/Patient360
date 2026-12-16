@@ -7,6 +7,7 @@ from fastapi import Depends, Header
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
+from backend.auth.revocation import is_token_or_session_revoked
 from backend.auth.service import get_user_by_id
 from backend.core.config import settings
 from backend.core.database import get_db
@@ -42,6 +43,9 @@ def get_current_user(
     Raises AuthenticationError if token is invalid, expired, or user not found.
     """
     payload = decode_token(token, expected_type="access")
+    if is_token_or_session_revoked(db, payload):
+        raise AuthenticationError("This token has been revoked. Please sign in again.")
+
     user_id: str | None = payload.get("sub")
     if not user_id:
         raise AuthenticationError("Token payload missing subject identifier.")

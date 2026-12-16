@@ -9,6 +9,7 @@ from backend.models.job import IngestionJob
 from backend.models.patient import Patient, UserPatientPermission
 from backend.models.research import ResearchStudy
 from backend.models.timeline import ClinicalEvent
+from backend.models.token_revocation import TokenRevocation
 from backend.models.user import User
 
 __all__ = [
@@ -23,5 +24,6 @@ __all__ = [
     "EvaluationRun",
     "AgentWorkflowRun",
     "IngestionJob",
+    "TokenRevocation",
 ]
 

@@ -108,6 +108,17 @@ DEMO_PERSONAS: dict[str, dict[str, str]] = {
 }
 
 
+def demo_accounts_enabled() -> bool:
+    """Returns True when the fixed demo personas may sign in.
+
+    ``DEMO_ACCOUNTS_ENABLED`` is an explicit opt-in that also works on a production-configured
+    demo deployment. Outside production the historical ``DEMO_MODE`` behavior is preserved.
+    """
+    if settings.DEMO_ACCOUNTS_ENABLED:
+        return True
+    return settings.DEMO_MODE and not settings.is_production
+
+
 def seed_default_users(db: Session) -> dict[str, User]:
     """
     Seeds default synthetic persona accounts if they do not already exist.
@@ -149,8 +160,8 @@ def ensure_demo_user_and_permissions(db: Session, role_key: str) -> User:
     Retrieves or provisions the designated demo user account and configures
     their role-specific patient authorization boundary.
     """
-    if settings.is_production or not settings.DEMO_MODE:
-        raise AuthorizationError("One-click demo mode is disabled when DEMO_MODE is off or in production.")
+    if not demo_accounts_enabled():
+        raise AuthorizationError("One-click demo mode is disabled on this deployment.")
     if role_key not in DEMO_PERSONAS:
         raise Patient360Exception(
             message=f"Invalid demo role key '{role_key}'.",

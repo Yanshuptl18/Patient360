@@ -148,6 +148,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    // Fire the server-side revocation request before clearing local state so the Authorization
+    // header is still available. Local logout must succeed even if the network call fails.
+    const hadToken = Boolean(token);
+    if (hadToken) {
+      api.auth.logout().catch((err) => {
+        console.warn('Could not revoke session on the server:', err);
+      });
+    }
     localStorage.removeItem('patient360_access_token');
     setToken(null);
     setUser(null);

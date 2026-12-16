@@ -56,6 +56,17 @@ class TokenRefreshRequest(BaseModel):
     refresh_token: str
 
 
+class LogoutRequest(BaseModel):
+    refresh_token: str | None = None
+
+
+class LogoutResponse(BaseModel):
+    status: str = "LOGGED_OUT"
+    message: str
+    access_token_revoked: bool
+    refresh_token_revoked: bool
+
+
 class TokenPayload(BaseModel):
     sub: str
     role: str

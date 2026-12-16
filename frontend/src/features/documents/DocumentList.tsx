@@ -11,6 +11,7 @@ import {
   Loader2,
   Search,
   Check,
+  AlertTriangle,
 } from 'lucide-react';
 import { Document, DocType } from '../../types';
 import { useAuth } from '../auth/AuthContext';
@@ -157,6 +158,16 @@ export const DocumentList: React.FC<DocumentListProps> = ({
             </button>
           )}
         </div>
+      </div>
+
+      {/* Free-tier storage disclosure: uploads are not durable on this demo deployment. */}
+      <div className="mt-4 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex items-start space-x-2">
+        <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+        <span>
+          This free demo keeps uploaded PDFs in temporary server storage. They may disappear
+          after a restart or redeploy; the curated demonstration documents are restored
+          automatically. All records are synthetic.
+        </span>
       </div>
 
       {/* Documents List */}

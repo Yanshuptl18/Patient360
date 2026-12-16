@@ -37,8 +37,10 @@ def test_login_invalid_password(client: TestClient) -> None:
 def test_login_audit_trail_created(client: TestClient, db: Session) -> None:
     """Verifies that login attempts generate append-only audit log records."""
     initial_count = db.query(AuditLog).count()
+    # Demo persona identities are intentionally barred from password login (Phase 9C), so the
+    # audit trail is exercised with a regular seeded account.
     payload = {
-        "email": "admin@patient360.org",
+        "email": "reviewer@patient360.org",
         "password": "Patient360Secure!",
     }
     client.post("/api/v1/auth/login", json=payload)
@@ -170,4 +172,81 @@ def test_demo_login_invalid_role(client: TestClient) -> None:
     """Verifies that requesting an unrecognized demo role returns 400 Bad Request."""
     response = client.post("/api/v1/auth/demo-login", json={"role_key": "unauthorized_role"})
     assert response.status_code == 400
+
+
+def _hospital_admin_headers(db: Session) -> dict[str, str]:
+    """Headers for the seeded hospital_admin user (Marcus Vance, MHA)."""
+    from backend.auth.service import get_user_by_email
+    from backend.core.security import create_access_token
+
+    user = get_user_by_email(db, "hospital_admin@patient360.org")
+    assert user is not None
+    token = create_access_token(subject=user.id, role=user.role)
+    return {"Authorization": f"Bearer {token}"}
+
+
+# ------------------------------------------------------------------
+# NEW-05: Hospital Admin permission scope
+# ------------------------------------------------------------------
+def test_hospital_admin_can_list_users(
+    client: TestClient, db: Session
+) -> None:
+    """Hospital admin can list users (require_role('admin') admits hospital_admin)."""
+    headers = _hospital_admin_headers(db)
+    response = client.get("/api/v1/auth/users", headers=headers)
+    assert response.status_code == 200, response.text
+    users = response.json()
+    assert isinstance(users, list)
+    assert len(users) >= 1
+
+
+def test_hospital_admin_can_create_non_admin_user(
+    client: TestClient, db: Session
+) -> None:
+    """Hospital admin can provision non-administrative accounts."""
+    headers = _hospital_admin_headers(db)
+    import uuid as _uuid
+    response = client.post(
+        "/api/v1/auth/users",
+        headers=headers,
+        json={
+            "email": f"ha-provision-{_uuid.uuid4().hex[:8]}@example.org",
+            "full_name": "HA-Provisioned User",
+            "role": "reviewer",
+            "password": "SyntheticPassw0rd!",
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["role"] == "reviewer"
+
+
+def test_hospital_admin_cannot_create_admin_account(
+    client: TestClient, db: Session
+) -> None:
+    """Hospital admin cannot provision admin or hospital_admin accounts (NEW-05)."""
+    headers = _hospital_admin_headers(db)
+    import uuid as _uuid
+    for role in ("admin", "hospital_admin"):
+        response = client.post(
+            "/api/v1/auth/users",
+            headers=headers,
+            json={
+                "email": f"ha-escalate-{_uuid.uuid4().hex[:8]}@example.org",
+                "full_name": "HA Escalation Attempt",
+                "role": role,
+                "password": "SyntheticPassw0rd!",
+            },
+        )
+        assert response.status_code == 403, (role, response.text)
+
+
+def test_hospital_admin_can_view_audit_logs(
+    client: TestClient, db: Session
+) -> None:
+    """Hospital admin can view audit logs (require_roles(['admin', 'hospital_admin']))."""
+    headers = _hospital_admin_headers(db)
+    response = client.get("/api/v1/auth/audit-logs", headers=headers)
+    assert response.status_code == 200, response.text
+    logs = response.json()
+    assert isinstance(logs, list)
 
