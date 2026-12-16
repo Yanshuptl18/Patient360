@@ -1,26 +1,35 @@
 # Test Results
 
+**Run date:** 2026-12-15
+**Revision:** `89ce9e810d40b4f141b0d3813a539116b3c341db` on `codex/patient360-single-production`
+
+## Local checks
+
 | Check | Result | Details |
 |---|---|---|
-| `ruff check .` | PASS | All checks passed. |
-| `mypy backend` | PASS | No issues in 97 source files after declaring pytesseract. |
-| `pytest -vv --tb=short` | PASS | 195 passed, 0 failed, 0 skipped, 0 errors in 20.54s after the CI fix. |
-| Isolated formerly hanging test | PASS | `tests/integration/test_agent_workflow.py::test_agent_workflow_full_lifecycle` passed in 1.03s outside the sandbox. |
-| Frontend `npm run type-check` | PASS | TypeScript completed successfully. |
-| Frontend `npm run test` | PASS | 7 files, 21 tests passed. |
-| Frontend `npm run build` | PASS | Vite production bundle built successfully. |
-| Docker Compose / image build | NOT TESTED | Docker daemon availability not confirmed in this pass. |
-| Playwright against production | BLOCKED | Provider/service account access unavailable; no production workflow run. |
-| Production smoke checks | NOT TESTED | Live endpoint fetch was inaccessible through the available web tool. |
+| `ruff check .` | **PASS** | All checks passed on the repair branch. |
+| `mypy backend` | **PASS** | No issues in 97 source files. |
+| `pytest -vv --tb=short` | **PASS** | 211 passed, 0 failed, 0 skipped/errors. One Starlette/AnyIO deprecation warning. Run with `.venv` Python outside the Windows sandbox because the first loopback integration test stalls inside it. |
+| `npm run type-check` | **PASS** | TypeScript completed successfully. |
+| `npm run test` | **PASS** | 7 files, 21 tests passed. |
+| `npm run build` | **PASS** | Vite production bundle built successfully. |
+| `docker compose -f deployment/docker-compose.prod.yml config --quiet` | **PASS WITH WARNINGS** | Parsed successfully. Unset local `SECRET_KEY` and `GEMINI_API_KEY` defaulted blank; Compose also noted obsolete `version`. No values were printed. |
+| Render blueprint YAML parse | **PASS** | `render.yaml` parses; it requires production provider settings, removes demo seeding, and targets `/api/v1/health/ready`. |
+| `git diff --check` | **PASS** | No whitespace errors before commit. |
+| Production safety guards | **PASS (local code)** | Reject unsafe demo/debug, SQLite, missing Qdrant credentials, non-explicit CORS origins, mock LLM, and unsafe persistent paths; production DB/Qdrant failures do not fall back; readiness returns 503 when checks fail; production does not auto-create schema or Qdrant collections. |
+| Live Render production readiness | **FAIL** | Current service still reports SQLite, embedded Qdrant with 0 vectors, local non-durable storage, and mock LLM. `/api/v1/health/ready` returns 404. Live start command runs demo seeding. Latest deploy failed; no changes deployed. |
+| Vercel project consolidation | **BLOCKED** | Two projects currently create production aliases/checks. `frontend` is the proposed canonical project; no alias or provider automation was changed. |
+| PostgreSQL/Qdrant live connectivity | **FAIL** | Render health reports SQLite and embedded Qdrant; provider connectivity is not established. |
+| Production end-to-end workflows | **NOT TESTED** | No production accounts/documents were created. Live auth, upload/OCR, ingestion, retrieval, citations, persistence, and user isolation remain unverified. |
+| Docker image build | **NOT TESTED** | Compose config parse only. |
+| GitHub Actions on current code revision | **PASS** | Actions run `49591097106` completed all four jobs successfully. Both Vercel deployment statuses completed successfully; the feedback check found no unresolved comments. |
 
-Pytest totals: 195 passed, 0 failed, 0 skipped, 0 errors, 0 not executed. One Starlette/AnyIO deprecation warning was emitted.
+## Coverage and limits
 
-## GitHub PR check investigation
+The backend suite exercises auth/token handling, upload validation, patient/document isolation, ingestion/jobs, retrieval, RAG and citations, OCR/text extraction, health checks, production configuration guards, and dependency fallback behavior with local fixtures. It does not establish connectivity to production providers or durable live processing.
 
-- PR #1 head before this fix: `186245cb1d1603354d89400cc8a25479232f50a3`.
-- Failed run: `49567167482`; failed job `Backend Linting & Static Type Safety` (`152622443524`).
-- CI used Ubuntu 26.04.1, CPython 3.11.18, Ruff 0.17.7, and MyPy 2.4.1. Ruff passed. MyPy failed at `backend/ingestion/ocr.py:121` with `import-not-found` for `pytesseract` and an unused `import-untyped` ignore.
-- Root cause: `pytesseract` was absent from `requirements.txt`; it was installed in the developer environment, masking the CI dependency gap. The ignore did not suppress the missing-module error.
-- Fix: declare `pytesseract>=0.3.10,<0.4.0` as a runtime OCR dependency. Retain the narrow `import-untyped` ignore because this distribution has no type stubs/`py.typed`; after installation MyPy reports `import-untyped`, not `import-not-found`.
-- Local checks previously passed because the local virtual environment already had pytesseract installed while GitHub Actions installs the declared requirements.
-- Post-fix GitHub PR workflow run `49568777459` at code commit `4cef2c27de7d48ba1dee605637ca0ec65d86e678`: PASS. Backend lint/type safety, backend unit/integration tests, frontend TypeScript/Vite, Docker/Compose validation, and both Vercel statuses completed successfully.
+The frontend suite verifies existing React/auth/API/UI unit coverage and a Vite build. It does not run the deployed workflow through both Vercel projects.
+
+## Deployment status
+
+No production deployment or provider mutation was performed. Render still needs an identified and verified PostgreSQL provider, existing Qdrant settings, approved CORS origin, real LLM credentials, and durable storage. Render reports that persistent disks are unsupported on the current Free plan. Two Vercel production projects remain active; `frontend` is the proposed canonical project, but the account-level single URL is not yet established. The second alias remains intact. PR checks for the current changes must pass before any merge or deployment.

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from backend.audit.service import log_audit_event
 from backend.core.exceptions import AuthorizationError, EntityNotFoundError, Patient360Exception
-from backend.documents.storage import DocumentStorage
+from backend.documents.storage import DocumentStorageBackend
 from backend.documents.validator import validate_pdf_file
 from backend.models.document import Document
 from backend.models.user import User
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 def upload_document(
     db: Session,
-    storage: DocumentStorage,
+    storage: DocumentStorageBackend,
     file_bytes: bytes,
     title: str,
     doc_type: str = "patient_record",
@@ -132,7 +132,7 @@ def list_documents_for_patient(
 
 def delete_document(
     db: Session,
-    storage: DocumentStorage,
+    storage: DocumentStorageBackend,
     document_id: str,
     current_user: User,
 ) -> bool:

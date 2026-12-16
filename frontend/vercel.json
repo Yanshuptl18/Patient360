@@ -18,11 +18,11 @@
     },
     {
       "source": "/docs",
-      "destination": "https://patient360-backend.onrender.com/docs"
+      "destination": "https://patient360-backend.onrender.com/api/v1/docs"
     },
     {
       "source": "/openapi.json",
-      "destination": "https://patient360-backend.onrender.com/openapi.json"
+      "destination": "https://patient360-backend.onrender.com/api/v1/openapi.json"
     },
     {
       "source": "/(.*)",

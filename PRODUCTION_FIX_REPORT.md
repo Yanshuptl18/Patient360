@@ -1,24 +1,17 @@
 # Production Fix Report
 
-## Completed
+## This audit pass
 
-- Removed Cloud Run deployment scripts and Cloud Build deployment configurations under `deployment/gcp/`.
-- Removed the Cloud Run-only live deployment verifier and `.gcloudignore`.
-- Updated deployment documentation and Docker comments to describe Vercel, Render, and self-managed Docker accurately.
-- Removed unused Google Cloud Secret Manager lookup code while preserving environment variable secret resolution.
-- Kept unrelated local Docker Compose, PostgreSQL, Qdrant, and Gemini functionality.
+- Confirmed GitHub PR #1 merged into `main` at `c5a972433905113bd3397158fd06881c1d3cdb29`.
+- Reconciled deployment and audit documentation with the actual checked-in configs; prior report text incorrectly described Render PostgreSQL, Qdrant, durable storage, and a health check that are absent from the current `render.yaml`.
+- Added single-production architecture, Vercel, Render, smoke-test, deployment, and updated test reports.
+- Updated README deployment links to identify them as unverified candidates and removed the public quick-demo invitation pending production security verification.
+- No application code or provider configuration changed. No production deploy, data change, or domain change occurred.
 
 ## Verification
 
-- Ruff: PASS.
-- MyPy: PASS (97 source files).
-- Backend pytest: 195 passed, 0 failed, 0 skipped, 0 errors; the formerly stalled integration test passed independently. See `TEST_RESULTS.md`.
-- Fixed the PR CI failure by declaring `pytesseract` in runtime requirements and retaining a narrowly scoped MyPy `import-untyped` annotation for its untyped distribution.
-- Exact CI root cause and runner details, plus successful PR run `49568777459`, are recorded in `TEST_RESULTS.md`.
-- Made the async ingestion deduplication integration test deterministic by holding background dispatch during the queued-job assertion; no production behavior was changed.
-- Frontend type-check, Vitest (21 tests), and Vite production build: PASS.
-- Live providers and production E2E: BLOCKED. Docker image build: NOT TESTED. See `PRODUCTION_AUDIT_REPORT.md`.
+Ruff, MyPy, 195 backend tests, frontend type-check, 21 frontend tests, Vite build, Docker Compose configuration parse, and `git diff --check` passed. The pytest suite needed execution outside the Windows sandbox because its first loopback integration test stalled inside the sandbox.
 
-## Not performed
+## Remaining blockers
 
-No cloud deployment, provider configuration change, or production data modification was performed. Fix commit `4cef2c2` is pushed to `fix/patient360-production-deployment-cleanup`; PR #1 remains open. GitHub PR run `49568777459` passed all listed checks. No direct push to `main` was performed.
+Vercel project/domain inspection; Render account access (CLI DNS failure and previously expired auth); live PostgreSQL/Qdrant validation; durable document storage and worker strategy; and production smoke tests. The checked-in Render blueprint currently fails production-safety review and must be reconciled with the actual service before deployment. See the audit reports for detail.

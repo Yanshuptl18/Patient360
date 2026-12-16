@@ -1,10 +1,12 @@
 """System health and diagnostic probes."""
 
+import os
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 from pydantic import BaseModel
 
 from backend.core.config import settings
@@ -33,6 +35,22 @@ class HealthResponse(BaseModel):
 def check_qdrant_health() -> tuple[bool, int, str]:
     """Checks Qdrant REST API liveness or active vector store instance."""
     start = time.perf_counter()
+
+    if settings.is_production:
+        try:
+            from backend.vector.store import get_vector_store
+
+            store = get_vector_store()
+            if getattr(store, "is_embedded", False):
+                return False, 0, "Production requires the configured external Qdrant service"
+            stats = store.get_collection_stats()
+            latency_ms = max(1, int((time.perf_counter() - start) * 1000))
+            if stats.get("status") == "UP":
+                return True, latency_ms, f"Configured Qdrant collection ready ({stats.get('vectors_count', 0)} vectors)"
+            return False, latency_ms, "Configured Qdrant collection is unavailable"
+        except Exception as exc:
+            latency_ms = max(1, int((time.perf_counter() - start) * 1000))
+            return False, latency_ms, f"Configured Qdrant unavailable: {type(exc).__name__}"
 
     # Fast path: Check active vector store singleton first if embedded
     try:
@@ -79,11 +97,17 @@ def check_storage_health() -> tuple[bool, int, str]:
     start = time.perf_counter()
     try:
         storage_dir = settings.storage_path
+        if settings.is_production:
+            persistent_root = Path("/var/data").resolve()
+            if not storage_dir.is_relative_to(persistent_root) or storage_dir == persistent_root:
+                return False, 0, "Production document storage is not on the attached persistent disk"
+            if not os.path.ismount(persistent_root):
+                return False, 0, "Render persistent disk is not mounted at /var/data"
         test_file = storage_dir / ".probe_check.tmp"
         test_file.write_text("probe")
         test_file.unlink()
         latency_ms = int((time.perf_counter() - start) * 1000)
-        return True, latency_ms, f"Storage directory writeable at {storage_dir}"
+        return True, latency_ms, "Persistent document storage is writable" if settings.is_production else "Local storage is writable"
     except Exception as exc:
         latency_ms = int((time.perf_counter() - start) * 1000)
         return False, latency_ms, f"Storage write check failed: {str(exc)[:80]}"
@@ -139,7 +163,8 @@ def check_ingestion_queue_health() -> tuple[bool, int, str]:
 
 
 @router.get("", response_model=HealthResponse)
-def get_health() -> HealthResponse:
+@router.get("/ready", response_model=HealthResponse)
+def get_health(response: Response) -> HealthResponse:
     """
     Comprehensive system health probe assessing:
     - PostgreSQL connection
@@ -190,6 +215,9 @@ def get_health() -> HealthResponse:
     else:
         overall_status = "UNHEALTHY"
 
+    if overall_status != "HEALTHY":
+        response.status_code = 503
+
     return HealthResponse(
         status=overall_status,
         environment=settings.ENVIRONMENT,
@@ -198,3 +226,9 @@ def get_health() -> HealthResponse:
         timestamp=datetime.now(UTC).isoformat(),
         components=components,
     )
+
+
+@router.get("/live")
+def get_liveness() -> dict[str, str]:
+    """Reports process liveness without probing external dependencies."""
+    return {"status": "OK", "version": settings.VERSION}

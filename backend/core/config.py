@@ -1,7 +1,9 @@
 """Application configuration using Pydantic Settings."""
 
-from pathlib import Path
+import ipaddress
+from pathlib import Path, PurePosixPath
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -98,12 +100,54 @@ class Settings(BaseSettings):
                     "Configure a cryptographically random secret with at least 32 characters."
                 )
 
-            if self.LLM_PROVIDER == "mock" and not self.ALLOW_MOCK_IN_PRODUCTION:
-                raise ValueError("Mock LLM provider is strictly prohibited in production mode. Set LLM_PROVIDER to gemini or ollama.")
+            if self.DEBUG:
+                raise ValueError("DEBUG must be false in production mode.")
+            if self.DEMO_MODE:
+                raise ValueError("DEMO_MODE must be false in production mode.")
+            if not self.DATABASE_URL.lower().startswith(("postgres://", "postgresql://", "postgresql+")):
+                raise ValueError("DATABASE_URL must use the existing managed PostgreSQL provider in production.")
+            if not self.QDRANT_URL or not self.QDRANT_API_KEY:
+                raise ValueError("QDRANT_URL and QDRANT_API_KEY must be configured in production.")
+            if not self.CORS_ORIGINS:
+                raise ValueError("CORS_ORIGINS must contain the approved production frontend origins.")
+            for origin in self.CORS_ORIGINS:
+                parsed_origin = urlsplit(origin)
+                try:
+                    is_loopback = bool(parsed_origin.hostname and ipaddress.ip_address(parsed_origin.hostname).is_loopback)
+                except ValueError:
+                    is_loopback = parsed_origin.hostname in {"localhost", "localhost.localdomain"}
+                if (
+                    parsed_origin.scheme != "https"
+                    or not parsed_origin.hostname
+                    or parsed_origin.path
+                    or parsed_origin.query
+                    or parsed_origin.fragment
+                    or parsed_origin.username
+                    or parsed_origin.password
+                    or "*" in origin
+                    or is_loopback
+                ):
+                    raise ValueError("CORS_ORIGINS must contain explicit HTTPS production frontend origins only.")
+            normalized_storage_path = self.STORAGE_LOCAL_PATH.replace("\\", "/")
+            storage_parts = PurePosixPath(normalized_storage_path).parts
+            if (
+                not PurePosixPath(normalized_storage_path).is_absolute()
+                or storage_parts[:3] != ("/", "var", "data")
+                or len(storage_parts) < 4
+                or ".." in storage_parts
+            ):
+                raise ValueError("STORAGE_LOCAL_PATH must point to the attached Render persistent disk under /var/data/.")
+
+            if self.LLM_PROVIDER == "mock":
+                raise ValueError("Mock LLM provider is strictly prohibited in production mode.")
             if self.LLM_PROVIDER == "gemini" and not self.GEMINI_API_KEY:
                 raise ValueError("GEMINI_API_KEY must be configured when LLM_PROVIDER=gemini in production.")
-            if self.LLM_FALLBACK_TO_MOCK and not self.ALLOW_MOCK_IN_PRODUCTION:
-                self.LLM_FALLBACK_TO_MOCK = False
+            if self.LLM_PROVIDER == "openai" and not self.OPENAI_API_KEY:
+                raise ValueError("OPENAI_API_KEY must be configured when LLM_PROVIDER=openai in production.")
+            if self.LLM_PROVIDER == "claude" and not self.ANTHROPIC_API_KEY:
+                raise ValueError("ANTHROPIC_API_KEY must be configured when LLM_PROVIDER=claude in production.")
+            self.LLM_FALLBACK_TO_MOCK = False
+            self.ALLOW_MOCK_IN_PRODUCTION = False
         return self
 
     @property

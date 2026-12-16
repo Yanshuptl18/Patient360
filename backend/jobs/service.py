@@ -10,7 +10,7 @@ from backend.audit.service import log_audit_event
 from backend.core.database import SessionLocal
 from backend.core.exceptions import EntityNotFoundError
 from backend.documents.service import get_document
-from backend.documents.storage import DocumentStorage, get_storage
+from backend.documents.storage import DocumentStorageBackend, get_storage
 from backend.ingestion.service import ingest_document
 from backend.models.job import IngestionJob
 from backend.models.user import User
@@ -23,7 +23,7 @@ _job_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ingestion-
 
 def enqueue_ingestion_job(
     db: Session,
-    storage: DocumentStorage,
+    storage: DocumentStorageBackend,
     document_id: str,
     current_user: User,
 ) -> IngestionJob:
@@ -137,7 +137,7 @@ def get_ingestion_job(db: Session, job_id: str, current_user: User) -> Ingestion
 
 def retry_ingestion_job(
     db: Session,
-    storage: DocumentStorage,
+    storage: DocumentStorageBackend,
     job_id: str,
     current_user: User,
 ) -> IngestionJob:

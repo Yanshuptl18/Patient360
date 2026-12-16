@@ -1,12 +1,37 @@
 # Deployment Architecture
 
-Patient360 production hosting uses the following providers:
+## Intended production topology
 
-- **Frontend:** Vercel, building the Vite application from `frontend/` and serving the SPA.
-- **Backend and worker:** Render, using `render.yaml` for service definitions. The web process binds to Render's `$PORT` and exposes `/health/ready` as its readiness check.
-- **Relational database:** the existing managed PostgreSQL provider, configured through the backend's `DATABASE_URL` secret.
-- **Vector database:** the existing Qdrant provider, configured through `QDRANT_URL` and `QDRANT_API_KEY`.
+- **Frontend:** one canonical Vercel project, built from the React/Vite app in `frontend/`.
+- **Backend API:** Render at `https://patient360-backend.onrender.com`.
+- **Relational database:** the existing managed PostgreSQL provider, configured with `DATABASE_URL`.
+- **Vector database:** the existing Qdrant provider, configured with `QDRANT_URL`, `QDRANT_API_KEY`, and `QDRANT_COLLECTION_NAME`.
+- **Document storage:** a Render persistent disk mounted under `/var/data/` is required by the current local filesystem storage implementation.
+- **Background work:** ingestion uses an in-process `ThreadPoolExecutor`; it is not durable across process restarts and no separate worker is currently configured.
 
-Vercel's root `vercel.json` routes `/api/*` and `/health*` to `https://patient360-backend.onrender.com`; all other paths use the SPA entry point. Configure the production Vercel project to build the Vite frontend and keep backend credentials exclusively in Render's environment.
+Google Cloud is not an active, planned, or supported deployment target.
 
-Google Cloud is not part of the supported deployment architecture. Local Docker Compose configuration remains available for development and self-managed environments.
+## Verified live state
+
+Two Vercel projects are connected to `Yanshuptl18/Patient360`, both deploy `main`, and both have Production aliases. The repository-documented canonical candidate is `frontend` at `https://frontend-roan-two-11.vercel.app`. The second project `patient360` at `https://patient360-smoky.vercel.app` remains intact; no project, alias, or production automation was changed. See [the Vercel audit](VERCEL_PROJECT_AUDIT.md).
+
+The current Render service is **not production-ready**. Its detailed health endpoint reports SQLite, an embedded Qdrant substitute with zero vectors, local document storage under the build directory, and a mock LLM. Its latest deploy of `c5a9724` failed. The current live configuration has not been changed. See [the Render audit](RENDER_PRODUCTION_AUDIT.md).
+
+## Safe Render configuration
+
+The checked-in `render.yaml` no longer seeds demo data or supplies SQLite/mock values. It requires the existing provider configuration to be supplied by the Render account without committing secret values. Before using it, configure:
+
+1. The existing managed PostgreSQL `DATABASE_URL`.
+2. The existing Qdrant URL and API key.
+3. An approved `CORS_ORIGINS` JSON array containing the official production Vercel origin.
+4. A supported real `LLM_PROVIDER` and its provider credential.
+5. A durable Render disk mounted under `/var/data/`, then set `STORAGE_LOCAL_PATH` below that mount.
+6. A strong production `SECRET_KEY` (Render-generated in the blueprint).
+
+The blueprint health check uses `/api/v1/health`. Detailed readiness now returns HTTP 503 when any required component is degraded. Production startup rejects demo mode, debug mode, SQLite, missing Qdrant configuration, mock LLM, localhost CORS origins, and storage outside the persistent-disk mount. Production database and Qdrant connection failures do not fall back to ephemeral services.
+
+The current Render service is on the Free plan and no persistent disk is configured. Adding one may require a paid plan. Do not deploy the updated blueprint until the existing database/vector provider, durable storage, CORS, LLM, and production variables are confirmed in Render. No secrets should be copied into Git or chat.
+
+## Local development and validation
+
+Use `.env.example` and Docker Compose only for development and tests. Synthetic fixtures and demo personas are not production accounts. Run the checks listed in [TEST_RESULTS.md](TEST_RESULTS.md) before proposing a deployment.

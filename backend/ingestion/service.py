@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from backend.audit.service import log_audit_event
 from backend.core.exceptions import Patient360Exception
 from backend.documents.service import get_document
-from backend.documents.storage import DocumentStorage
+from backend.documents.storage import DocumentStorageBackend
 from backend.ingestion.chunker import SemanticChunker
 from backend.ingestion.extractor import extract_pages_from_pdf
 from backend.ingestion.normalizer import normalize_clinical_text
@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 def ingest_document(
     db: Session,
-    storage: DocumentStorage,
+    storage: DocumentStorageBackend,
     document_id: str,
     current_user: User,
 ) -> IngestionResponse:
@@ -205,7 +205,7 @@ def ingest_document(
 
 def recover_document(
     db: Session,
-    storage: DocumentStorage,
+    storage: DocumentStorageBackend,
     document_id: str,
     current_user: User,
 ) -> IngestionResponse:

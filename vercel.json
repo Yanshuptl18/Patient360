@@ -9,6 +9,18 @@
       "destination": "https://patient360-backend.onrender.com/api/$1"
     },
     {
+      "source": "/health",
+      "destination": "https://patient360-backend.onrender.com/health"
+    },
+    {
+      "source": "/docs",
+      "destination": "https://patient360-backend.onrender.com/api/v1/docs"
+    },
+    {
+      "source": "/openapi.json",
+      "destination": "https://patient360-backend.onrender.com/api/v1/openapi.json"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

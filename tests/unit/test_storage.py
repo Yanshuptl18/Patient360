@@ -57,3 +57,13 @@ def test_document_storage_path_traversal_protection(tmp_path: Path) -> None:
     storage = DocumentStorage(base_dir=tmp_path)
     with pytest.raises(ValueError, match="Path traversal"):
         storage.get_absolute_path("../../etc/passwd")
+
+    sibling_path = tmp_path.parent / f"{tmp_path.name}-outside" / "secret.pdf"
+    with pytest.raises(ValueError, match="Path traversal"):
+        storage.get_absolute_path(str(sibling_path))
+
+
+def test_document_storage_rejects_untrusted_hash_path(tmp_path: Path) -> None:
+    storage = DocumentStorage(base_dir=tmp_path)
+    with pytest.raises(ValueError, match="lowercase SHA-256"):
+        storage.save_file(b"%PDF-test", "../outside")
