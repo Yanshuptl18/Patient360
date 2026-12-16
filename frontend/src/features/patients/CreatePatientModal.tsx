@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, UserPlus, Sparkles, AlertCircle } from 'lucide-react';
 import { Patient, PatientCreate } from '../../types';
-import { useAuth } from '../auth/AuthContext';
+import api from '../../services/api';
 
 interface CreatePatientModalProps {
   isOpen: boolean;
@@ -14,7 +14,6 @@ export const CreatePatientModal: React.FC<CreatePatientModalProps> = ({
   onClose,
   onPatientCreated,
 }) => {
-  const { token } = useAuth();
   const [mrn, setMrn] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -51,21 +50,7 @@ export const CreatePatientModal: React.FC<CreatePatientModalProps> = ({
     };
 
     try {
-      const response = await fetch('/api/v1/patients', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.detail?.message || errorData.detail || 'Failed to create patient record.');
-      }
-
-      const created: Patient = await response.json();
+      const created = await api.patients.create(payload);
       onPatientCreated(created);
       onClose();
     } catch (err: unknown) {

@@ -41,7 +41,7 @@ def create_access_token(
         "exp": int(expire.timestamp()),
         "iat": int(datetime.now(UTC).timestamp()),
     }
-    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    return jwt.encode(to_encode, settings.jwt_signing_secret, algorithm=settings.ALGORITHM)
 
 
 def create_refresh_token(
@@ -62,7 +62,7 @@ def create_refresh_token(
         "exp": int(expire.timestamp()),
         "iat": int(datetime.now(UTC).timestamp()),
     }
-    return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    return jwt.encode(to_encode, settings.jwt_signing_secret, algorithm=settings.ALGORITHM)
 
 
 def decode_token(token: str, expected_type: str | None = None) -> dict[str, Any]:
@@ -73,7 +73,7 @@ def decode_token(token: str, expected_type: str | None = None) -> dict[str, Any]
     try:
         payload = jwt.decode(
             token,
-            settings.SECRET_KEY,
+            settings.jwt_signing_secret,
             algorithms=[settings.ALGORITHM],
         )
         if expected_type and payload.get("type") != expected_type:

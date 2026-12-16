@@ -145,8 +145,14 @@ def delete_document(
     doc.is_deleted = True
     db.commit()
 
-    # Unlink file from storage
+    # Unlink file from storage and purge associated vector embeddings
     storage.delete_file(doc.file_path)
+    try:
+        from backend.vector.store import get_vector_store
+
+        get_vector_store().delete_document_chunks(doc.id)
+    except Exception as vec_err:
+        logger.warning(f"Vector cleanup failed for deleted document {doc.id}: {vec_err}")
 
     log_audit_event(
         db,

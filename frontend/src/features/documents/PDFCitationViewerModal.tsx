@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { CitationItem, DocumentChunk } from '../../types';
 import { useAuth } from '../auth/AuthContext';
+import api from '../../services/api';
 
 interface PDFCitationViewerModalProps {
   isOpen: boolean;
@@ -56,15 +57,10 @@ export const PDFCitationViewerModal: React.FC<PDFCitationViewerModalProps> = ({
       if (!token) return;
       setIsLoadingChunks(true);
       try {
-        const res = await fetch(`/api/v1/documents/${citation.document_id}/chunks`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.ok) {
-          const chunks: DocumentChunk[] = await res.json();
-          setAllChunks(chunks);
-          const maxPage = Math.max(1, ...chunks.map((c) => c.page_number));
-          setTotalPages(maxPage);
-        }
+        const chunks = await api.documents.getChunks(citation.document_id);
+        setAllChunks(chunks);
+        const maxPage = Math.max(1, ...chunks.map((c) => c.page_number));
+        setTotalPages(maxPage);
       } catch (err) {
         console.warn('Could not load passages for citation document:', err);
       } finally {
@@ -83,13 +79,7 @@ export const PDFCitationViewerModal: React.FC<PDFCitationViewerModalProps> = ({
       setIsLoadingPdf(true);
       setError(null);
       try {
-        const res = await fetch(`/api/v1/documents/${citation.document_id}/download`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!res.ok) {
-          throw new Error('Unable to stream PDF from repository.');
-        }
-        const blob = await res.blob();
+        const blob = await api.documents.downloadBlob(citation.document_id);
         const url = URL.createObjectURL(blob);
         setPdfBlobUrl(url);
       } catch (err: unknown) {

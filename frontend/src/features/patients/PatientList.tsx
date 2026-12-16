@@ -13,6 +13,7 @@ import {
 import { Patient } from '../../types';
 import { useAuth } from '../auth/AuthContext';
 import { CreatePatientModal } from './CreatePatientModal';
+import api from '../../services/api';
 
 interface PatientListProps {
   selectedPatientId: string | null;
@@ -41,18 +42,7 @@ export const PatientList: React.FC<PatientListProps> = ({
     setIsLoading(true);
     setError(null);
     try {
-      const url = search ? `/api/v1/patients?search=${encodeURIComponent(search)}` : '/api/v1/patients';
-      const response = await fetch(url, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error('We could not load the patient records.');
-      }
-
-      const data: Patient[] = await response.json();
+      const data = await api.patients.list(search ? { search } : undefined);
       setPatients(data);
 
       // Auto-select Eleanor Vance or first patient if none currently selected

@@ -1,13 +1,13 @@
 /**
- * Centralized, typed Axios API client for Patient360.
+ * Centralized, typed API client for Patient360.
  * Handles authentication header injection, centralized error parsing,
- * network resilience, and structured responses across all clinical workflows.
+ * timeout/cancellation support, and structured responses across all clinical workflows.
  */
 
-import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import {
   User,
   LoginResponse,
+  DemoRolesResponse,
   Patient,
   PatientCreate,
   Document,
@@ -23,13 +23,14 @@ import {
   StudyComparisonMatrix,
   DossierExportResponse,
   EvaluationRun,
-  EvaluationRunSummary,
   HealthResponse,
   VectorStatsResponse,
+  VectorSearchResultItem,
   AuditLogItem,
 } from '../types';
 
-const API_BASE_URL = (import.meta as unknown as { env?: { VITE_API_URL?: string } }).env?.VITE_API_URL || '';
+const API_BASE_URL =
+  (import.meta as unknown as { env?: { VITE_API_URL?: string } }).env?.VITE_API_URL || '';
 
 export class ApiError extends Error {
   statusCode: number;
@@ -45,282 +46,473 @@ export class ApiError extends Error {
   }
 }
 
-const apiClient: AxiosInstance = axios.create({
-  baseURL: API_BASE_URL,
-  timeout: 30000,
-  headers: {
-    'Content-Type': 'application/json',
-  },
-});
+interface RequestOptions extends Omit<RequestInit, 'headers'> {
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  skipAuth?: boolean;
+  emitAuthExpired?: boolean;
+}
 
-// Interceptor: Inject JWT token into Authorization header
-apiClient.interceptors.request.use(
-  (config: InternalAxiosRequestConfig) => {
+function buildHeaders(
+  customHeaders?: Record<string, string>,
+  isFormData: boolean = false,
+  skipAuth: boolean = false
+): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (!isFormData) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (!skipAuth) {
     const token = localStorage.getItem('patient360_access_token');
-    if (token && config.headers) {
-      config.headers.Authorization = `Bearer ${token}`;
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
     }
-    return config;
-  },
-  (error: unknown) => Promise.reject(error)
-);
+  }
+  if (customHeaders) {
+    Object.assign(headers, customHeaders);
+  }
+  return headers;
+}
 
-// Interceptor: Standardize API errors and handle 401s
-apiClient.interceptors.response.use(
-  (response) => response,
-  (error: AxiosError<{ detail?: string | unknown[]; message?: string; code?: string }>) => {
-    if (error.response) {
-      const status = error.response.status;
-      const data = error.response.data;
+async function parseErrorResponse(response: Response): Promise<ApiError> {
+  const status = response.status;
+  let data: Record<string, unknown> = {};
+  try {
+    data = (await response.json()) as Record<string, unknown>;
+  } catch {
+    data = {};
+  }
 
-      // Parse error message
-      let message = 'An unexpected server error occurred.';
-      if (typeof data?.detail === 'string') {
-        message = data.detail;
-      } else if (Array.isArray(data?.detail) && data.detail.length > 0) {
-        message = (data.detail[0] as { msg?: string }).msg || JSON.stringify(data.detail);
-      } else if (data?.message) {
-        message = data.message;
-      } else if (status === 401) {
-        message = 'Authentication required or session expired.';
-      } else if (status === 403) {
-        message = 'Access denied. You lack required authorization for this patient record.';
-      } else if (status === 404) {
-        message = 'Requested clinical resource was not found.';
-      }
+  let message = 'An unexpected server error occurred.';
+  const errObj = data.error as { message?: string; code?: string } | undefined;
+  if (errObj?.message) {
+    message = errObj.message;
+  } else if (typeof data.detail === 'string') {
+    message = data.detail;
+  } else if (
+    data.detail &&
+    typeof data.detail === 'object' &&
+    'message' in (data.detail as Record<string, unknown>)
+  ) {
+    message = String((data.detail as Record<string, unknown>).message);
+  } else if (Array.isArray(data.detail) && data.detail.length > 0) {
+    message = (data.detail[0] as { msg?: string }).msg || JSON.stringify(data.detail);
+  } else if (typeof data.message === 'string') {
+    message = data.message;
+  } else if (status === 401) {
+    message = 'Authentication required or session expired.';
+  } else if (status === 403) {
+    message = 'Access denied. You lack required authorization for this patient record.';
+  } else if (status === 404) {
+    message = 'Requested clinical resource was not found.';
+  }
 
-      if (status === 401) {
+  const code = errObj?.code || (typeof data.code === 'string' ? data.code : undefined);
+  return new ApiError(message, status, code, data);
+}
+
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const {
+    timeoutMs = 30000,
+    skipAuth = false,
+    emitAuthExpired = true,
+    headers: customHeaders,
+    signal: externalSignal,
+    body,
+    ...rest
+  } = options;
+
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+  const headers = buildHeaders(customHeaders, isFormData, skipAuth);
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+  }
+
+  try {
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+      ...rest,
+      headers,
+      body,
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const apiErr = await parseErrorResponse(response);
+      if (response.status === 401 && emitAuthExpired && typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('patient360:auth-expired'));
       }
-
-      return Promise.reject(new ApiError(message, status, data?.code, data));
+      throw apiErr;
     }
 
-    if (error.request) {
-      return Promise.reject(
-        new ApiError(
-          'Network error: Unable to reach the clinical API server. Please check your connection.',
-          0,
-          'NETWORK_ERROR'
-        )
-      );
+    return (await response.json()) as T;
+  } catch (err: unknown) {
+    if (err instanceof ApiError) {
+      throw err;
     }
-
-    return Promise.reject(new ApiError(error.message || 'Client error occurred.', 0));
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError('Request timed out or was cancelled.', 0, 'TIMEOUT_OR_ABORTED');
+    }
+    throw new ApiError(
+      err instanceof Error
+        ? err.message
+        : 'Network error: Unable to reach the clinical API server. Please check your connection.',
+      0,
+      'NETWORK_ERROR'
+    );
+  } finally {
+    clearTimeout(timeoutId);
   }
-);
+}
+
+export async function apiBlob(path: string, options: RequestOptions = {}): Promise<Blob> {
+  const {
+    timeoutMs = 30000,
+    skipAuth = false,
+    emitAuthExpired = true,
+    headers: customHeaders,
+    ...rest
+  } = options;
+
+  const headers = buildHeaders(customHeaders, true, skipAuth);
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+      ...rest,
+      headers,
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const apiErr = await parseErrorResponse(response);
+      if (response.status === 401 && emitAuthExpired && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('patient360:auth-expired'));
+      }
+      throw apiErr;
+    }
+    return await response.blob();
+  } catch (err: unknown) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(
+      err instanceof Error ? err.message : 'Failed to download binary resource.',
+      0,
+      'NETWORK_ERROR'
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
 
 export const api = {
   // --- Auth Services ---
   auth: {
-    async login(email: string, password?: string): Promise<LoginResponse> {
-      const { data } = await apiClient.post<LoginResponse>('/api/v1/auth/login', {
-        email,
-        password: password || 'demo123456',
+    login(email: string, password: string): Promise<LoginResponse> {
+      return apiRequest<LoginResponse>('/api/v1/auth/login', {
+        method: 'POST',
+        skipAuth: true,
+        emitAuthExpired: false,
+        body: JSON.stringify({ email, password }),
       });
-      return data;
     },
-    async getMe(): Promise<User> {
-      const { data } = await apiClient.get<User>('/api/v1/auth/me');
-      return data;
-    },
-    async refreshToken(refreshToken: string): Promise<LoginResponse> {
-      const { data } = await apiClient.post<LoginResponse>('/api/v1/auth/refresh', {
-        refresh_token: refreshToken,
+    getMe(options?: { timeoutMs?: number }): Promise<User> {
+      return apiRequest<User>('/api/v1/auth/me', {
+        timeoutMs: options?.timeoutMs ?? 4000,
+        emitAuthExpired: false,
       });
-      return data;
+    },
+    refreshToken(refreshToken: string): Promise<LoginResponse> {
+      return apiRequest<LoginResponse>('/api/v1/auth/refresh', {
+        method: 'POST',
+        skipAuth: true,
+        emitAuthExpired: false,
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+    },
+    getDemoRoles(): Promise<DemoRolesResponse> {
+      return apiRequest<DemoRolesResponse>('/api/v1/auth/demo-roles', {
+        skipAuth: true,
+        emitAuthExpired: false,
+      });
+    },
+    demoLogin(roleKey: string): Promise<LoginResponse> {
+      return apiRequest<LoginResponse>('/api/v1/auth/demo-login', {
+        method: 'POST',
+        skipAuth: true,
+        emitAuthExpired: false,
+        body: JSON.stringify({ role_key: roleKey }),
+      });
+    },
+    requestOtp(
+      email: string,
+      fullName?: string,
+      role?: string
+    ): Promise<{ dev_otp?: string; message: string }> {
+      return apiRequest<{ dev_otp?: string; message: string }>('/api/v1/auth/otp/request', {
+        method: 'POST',
+        skipAuth: true,
+        emitAuthExpired: false,
+        body: JSON.stringify({ email, full_name: fullName || null, role: role || 'reviewer' }),
+      });
+    },
+    verifyOtp(email: string, otp: string, fullName?: string, role?: string): Promise<LoginResponse> {
+      return apiRequest<LoginResponse>('/api/v1/auth/otp/verify', {
+        method: 'POST',
+        skipAuth: true,
+        emitAuthExpired: false,
+        body: JSON.stringify({ email, otp, full_name: fullName || null, role: role || 'reviewer' }),
+      });
     },
   },
 
   // --- Patient Services ---
   patients: {
-    async list(params?: { search?: string; limit?: number; skip?: number }): Promise<Patient[]> {
+    list(params?: { search?: string; limit?: number; skip?: number }): Promise<Patient[]> {
       const query = new URLSearchParams();
       if (params?.search) query.append('search', params.search);
       if (params?.limit) query.append('limit', String(params.limit));
       if (params?.skip) query.append('skip', String(params.skip));
       const queryString = query.toString() ? `?${query.toString()}` : '';
-
-      const { data } = await apiClient.get<Patient[]>(`/api/v1/patients${queryString}`);
-      return data;
+      return apiRequest<Patient[]>(`/api/v1/patients${queryString}`);
     },
-    async get(id: string): Promise<Patient> {
-      const { data } = await apiClient.get<Patient>(`/api/v1/patients/${id}`);
-      return data;
+    get(id: string): Promise<Patient> {
+      return apiRequest<Patient>(`/api/v1/patients/${id}`);
     },
-    async create(payload: PatientCreate): Promise<Patient> {
-      const { data } = await apiClient.post<Patient>('/api/v1/patients', payload);
-      return data;
+    create(payload: PatientCreate): Promise<Patient> {
+      return apiRequest<Patient>('/api/v1/patients', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
     },
-    async delete(id: string): Promise<{ success: boolean; message: string }> {
-      const { data } = await apiClient.delete<{ success: boolean; message: string }>(`/api/v1/patients/${id}`);
-      return data;
+    delete(id: string): Promise<{ success: boolean; message: string }> {
+      return apiRequest<{ success: boolean; message: string }>(`/api/v1/patients/${id}`, {
+        method: 'DELETE',
+      });
     },
   },
 
   // --- Document Ingestion & Storage ---
   documents: {
-    async list(patientId?: string): Promise<Document[]> {
+    list(patientId?: string): Promise<Document[]> {
       const query = patientId ? `?patient_id=${patientId}` : '';
-      const { data } = await apiClient.get<Document[]>(`/api/v1/documents${query}`);
-      return data;
+      return apiRequest<Document[]>(`/api/v1/documents${query}`);
     },
-    async upload(formData: FormData): Promise<Document> {
-      const { data } = await apiClient.post<Document>('/api/v1/documents/upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
+    upload(formData: FormData): Promise<Document> {
+      return apiRequest<Document>('/api/v1/documents/upload', {
+        method: 'POST',
+        body: formData,
+        timeoutMs: 60000,
       });
-      return data;
     },
-    async ingest(docId: string): Promise<IngestionResponse> {
-      const { data } = await apiClient.post<IngestionResponse>(`/api/v1/documents/${docId}/ingest`);
-      return data;
+    ingest(docId: string): Promise<IngestionResponse> {
+      return apiRequest<IngestionResponse>(`/api/v1/documents/${docId}/ingest`, {
+        method: 'POST',
+        timeoutMs: 120000,
+      });
     },
-    async recover(docId: string): Promise<IngestionResponse> {
-      const { data } = await apiClient.post<IngestionResponse>(`/api/v1/documents/${docId}/recover`);
-      return data;
+    recover(docId: string): Promise<IngestionResponse> {
+      return apiRequest<IngestionResponse>(`/api/v1/documents/${docId}/recover`, {
+        method: 'POST',
+        timeoutMs: 120000,
+      });
     },
-    async getChunks(docId: string): Promise<DocumentChunk[]> {
-      const { data } = await apiClient.get<DocumentChunk[]>(`/api/v1/documents/${docId}/chunks`);
-      return data;
+    delete(docId: string): Promise<{ status: string }> {
+      return apiRequest<{ status: string }>(`/api/v1/documents/${docId}`, {
+        method: 'DELETE',
+      });
+    },
+    getChunks(docId: string): Promise<DocumentChunk[]> {
+      return apiRequest<DocumentChunk[]>(`/api/v1/documents/${docId}/chunks`);
+    },
+    downloadBlob(docId: string): Promise<Blob> {
+      return apiBlob(`/api/v1/documents/${docId}/download`, { timeoutMs: 60000 });
     },
     getDownloadUrl(docId: string): string {
       return `${API_BASE_URL}/api/v1/documents/${docId}/download`;
     },
-    async getVectorStats(): Promise<VectorStatsResponse> {
-      const { data } = await apiClient.get<VectorStatsResponse>('/api/v1/vector/stats');
-      return data;
+    getVectorStats(): Promise<VectorStatsResponse> {
+      return apiRequest<VectorStatsResponse>('/api/v1/vector/stats');
+    },
+    vectorSearch(payload: {
+      query: string;
+      patient_id?: string;
+      top_k?: number;
+      doc_type?: string;
+      score_threshold?: number;
+    }): Promise<VectorSearchResultItem[]> {
+      return apiRequest<VectorSearchResultItem[]>('/api/v1/vector/search', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+    hybridSearch(payload: {
+      query: string;
+      patient_id?: string;
+      top_k?: number;
+    }): Promise<VectorSearchResultItem[]> {
+      return apiRequest<VectorSearchResultItem[]>('/api/v1/vector/hybrid-search', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
     },
   },
 
   // --- Evidence-Grounded RAG ---
   rag: {
-    async query(queryText: string, patientId: string, topK: number = 5): Promise<RAGQueryResponse> {
-      const { data } = await apiClient.post<RAGQueryResponse>('/api/v1/rag/query', {
-        query: queryText,
-        patient_id: patientId,
-        top_k: topK,
+    query(queryText: string, patientId: string, topK: number = 5): Promise<RAGQueryResponse> {
+      return apiRequest<RAGQueryResponse>('/api/v1/rag/query', {
+        method: 'POST',
+        timeoutMs: 60000,
+        body: JSON.stringify({
+          query: queryText,
+          patient_id: patientId,
+          top_k: topK,
+        }),
       });
-      return data;
     },
-    async submitFeedback(payload: RAGFeedbackRequest): Promise<{ status: string }> {
-      const { data } = await apiClient.post<{ status: string }>('/api/v1/rag/feedback', payload);
-      return data;
+    submitFeedback(payload: RAGFeedbackRequest): Promise<{ status: string }> {
+      return apiRequest<{ status: string }>('/api/v1/rag/feedback', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
     },
   },
 
   // --- Clinical Timeline & Contradiction Detection ---
   timeline: {
-    async getTimeline(
+    getTimeline(
       patientId: string,
-      params?: { eventType?: string; startDate?: string; endDate?: string }
+      params?: { order?: 'asc' | 'desc'; eventType?: string; startDate?: string; endDate?: string }
     ): Promise<PatientTimelineResponse> {
       const query = new URLSearchParams();
+      if (params?.order) query.append('order', params.order);
       if (params?.eventType && params.eventType !== 'all') query.append('event_type', params.eventType);
       if (params?.startDate) query.append('start_date', params.startDate);
       if (params?.endDate) query.append('end_date', params.endDate);
       const queryString = query.toString() ? `?${query.toString()}` : '';
-
-      const { data } = await apiClient.get<PatientTimelineResponse>(
+      return apiRequest<PatientTimelineResponse>(
         `/api/v1/timeline/patients/${patientId}${queryString}`
       );
-      return data;
     },
-    async extractEvents(patientId: string, documentIds?: string[]): Promise<TimelineExtractResponse> {
-      const { data } = await apiClient.post<TimelineExtractResponse>(
+    extractEvents(patientId: string, documentIds?: string[]): Promise<TimelineExtractResponse> {
+      return apiRequest<TimelineExtractResponse>(
         `/api/v1/timeline/patients/${patientId}/extract`,
-        { document_ids: documentIds }
+        {
+          method: 'POST',
+          timeoutMs: 60000,
+          body: JSON.stringify({ document_ids: documentIds }),
+        }
       );
-      return data;
     },
   },
 
   // --- LangGraph Research Agent Workflows ---
   agents: {
-    async startRun(patientId: string, queryText: string, maxIterations: number = 5): Promise<AgentRunSnapshot> {
-      const { data } = await apiClient.post<AgentRunSnapshot>('/api/v1/agents/runs', {
-        patient_id: patientId,
-        query: queryText,
-        max_iterations: maxIterations,
+    startRun(patientId: string, queryText: string, maxIterations: number = 5): Promise<AgentRunSnapshot> {
+      return apiRequest<AgentRunSnapshot>('/api/v1/agents/runs', {
+        method: 'POST',
+        timeoutMs: 60000,
+        body: JSON.stringify({
+          patient_id: patientId,
+          query: queryText,
+          max_iterations: maxIterations,
+        }),
       });
-      return data;
     },
-    async getRun(runId: string): Promise<AgentRunSnapshot> {
-      const { data } = await apiClient.get<AgentRunSnapshot>(`/api/v1/agents/runs/${runId}`);
-      return data;
+    getRun(runId: string): Promise<AgentRunSnapshot> {
+      return apiRequest<AgentRunSnapshot>(`/api/v1/agents/runs/${runId}`);
     },
-    async listRuns(patientId: string): Promise<AgentRunSnapshot[]> {
-      const { data } = await apiClient.get<AgentRunSnapshot[]>(`/api/v1/agents/patients/${patientId}/runs`);
-      return data;
+    listRuns(patientId: string): Promise<AgentRunSnapshot[]> {
+      return apiRequest<AgentRunSnapshot[]>(`/api/v1/agents/patients/${patientId}/runs`);
     },
-    async reviewRun(runId: string, approved: boolean, feedback?: string): Promise<AgentApprovalResponse> {
-      const { data } = await apiClient.post<AgentApprovalResponse>(`/api/v1/agents/runs/${runId}/review`, {
-        approved,
-        feedback: feedback || null,
+    reviewRun(runId: string, approved: boolean, feedback?: string): Promise<AgentApprovalResponse> {
+      return apiRequest<AgentApprovalResponse>(`/api/v1/agents/runs/${runId}/review`, {
+        method: 'POST',
+        body: JSON.stringify({
+          approved,
+          feedback: feedback || null,
+        }),
       });
-      return data;
     },
   },
 
   // --- Biomedical Literature & PICO Research ---
   research: {
-    async listStudies(): Promise<ResearchStudy[]> {
-      const { data } = await apiClient.get<ResearchStudy[]>('/api/v1/research/studies');
-      return data;
-    },
-    async getMatrix(studyIds?: string[]): Promise<StudyComparisonMatrix> {
+    listStudies(params?: { search?: string; studyDesign?: string }): Promise<ResearchStudy[]> {
       const query = new URLSearchParams();
-      if (studyIds && studyIds.length > 0) {
-        studyIds.forEach((id) => query.append('study_ids', id));
+      if (params?.search) query.append('search', params.search);
+      if (params?.studyDesign && params.studyDesign !== 'all') {
+        query.append('study_design', params.studyDesign);
       }
       const queryString = query.toString() ? `?${query.toString()}` : '';
-      const { data } = await apiClient.get<StudyComparisonMatrix>(`/api/v1/research/matrix${queryString}`);
-      return data;
+      return apiRequest<ResearchStudy[]>(`/api/v1/research/studies${queryString}`);
     },
-    async exportSummary(studyIds?: string[]): Promise<DossierExportResponse> {
-      const query = new URLSearchParams();
-      if (studyIds && studyIds.length > 0) {
-        studyIds.forEach((id) => query.append('study_ids', id));
-      }
-      const queryString = query.toString() ? `?${query.toString()}` : '';
-      const { data } = await apiClient.get<DossierExportResponse>(`/api/v1/research/matrix/export${queryString}`);
-      return data;
+    compareStudies(studyIds: string[], comparisonTopic?: string): Promise<StudyComparisonMatrix> {
+      return apiRequest<StudyComparisonMatrix>('/api/v1/research/compare', {
+        method: 'POST',
+        body: JSON.stringify({
+          study_ids: studyIds,
+          comparison_topic: comparisonTopic,
+        }),
+      });
+    },
+    exportStudies(
+      studyIds: string[],
+      comparisonTopic?: string,
+      title?: string
+    ): Promise<DossierExportResponse> {
+      return apiRequest<DossierExportResponse>('/api/v1/research/export', {
+        method: 'POST',
+        body: JSON.stringify({
+          study_ids: studyIds,
+          comparison_topic: comparisonTopic,
+          title: title || `Evidence Summary: ${comparisonTopic || 'Biomedical Synthesis'}`,
+          format: 'json',
+        }),
+      });
     },
   },
 
   // --- RAG Evaluation Lab ---
   evaluation: {
-    async runBenchmark(datasetType: string = 'synthetic_golden'): Promise<EvaluationRun> {
-      const { data } = await apiClient.post<EvaluationRun>('/api/v1/evaluation/run', {
-        dataset_type: datasetType,
+    runBenchmark(payload: { name?: string; mode?: string; limit?: number }): Promise<EvaluationRun> {
+      return apiRequest<EvaluationRun>('/api/v1/evaluation/runs', {
+        method: 'POST',
+        timeoutMs: 60000,
+        body: JSON.stringify(payload),
       });
-      return data;
     },
-    async getHistory(limit: number = 15): Promise<EvaluationRun[]> {
-      const { data } = await apiClient.get<EvaluationRun[]>(`/api/v1/evaluation/runs?limit=${limit}`);
-      return data;
+    getHistory(limit: number = 15): Promise<EvaluationRun[]> {
+      return apiRequest<EvaluationRun[]>(`/api/v1/evaluation/runs?limit=${limit}`);
     },
-    async getSummary(): Promise<EvaluationRunSummary | null> {
-      const { data } = await apiClient.get<EvaluationRunSummary | null>('/api/v1/evaluation/summary');
-      return data;
+    getRun(runId: string): Promise<EvaluationRun> {
+      return apiRequest<EvaluationRun>(`/api/v1/evaluation/runs/${runId}`);
     },
   },
 
   // --- System Diagnostics & Telemetry ---
   system: {
-    async getHealth(): Promise<HealthResponse> {
-      const { data } = await apiClient.get<HealthResponse>('/api/v1/health');
-      return data;
+    getHealth(): Promise<HealthResponse> {
+      return apiRequest<HealthResponse>('/api/v1/health', {
+        skipAuth: true,
+        emitAuthExpired: false,
+      });
     },
   },
 
   // --- Security & Audit Trail ---
   audit: {
-    async listLogs(limit: number = 50, action?: string): Promise<AuditLogItem[]> {
+    listLogs(limit: number = 50, action?: string): Promise<AuditLogItem[]> {
       const query = new URLSearchParams();
       query.append('limit', String(limit));
       if (action) query.append('action', action);
-      const { data } = await apiClient.get<AuditLogItem[]>(`/api/v1/auth/audit-logs?${query.toString()}`);
-      return data;
+      return apiRequest<AuditLogItem[]>(`/api/v1/auth/audit-logs?${query.toString()}`);
     },
   },
 };

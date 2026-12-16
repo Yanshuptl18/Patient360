@@ -166,20 +166,22 @@ def extract_text_with_ocr(
         except Exception as ocr_err:
             logger.warning(f"Tesseract OCR failed on page {page_number}: {ocr_err}")
 
-    # Fallback OCR handler for environments where Tesseract binary is not installed
-    # Extracts text through raster text trace and image metadata
+    # Tesseract is unavailable (or failed): never fabricate placeholder text or misleading confidence.
+    # Preserve any genuine embedded text layer on the page, but flag for human verification.
     raster_text = page.get_text("text").strip()
     if not raster_text:
         img_info = page.get_images()
         if len(img_info) == 0:
             return "", 1.0, False, []
-        raster_text = f"[Scanned Document Page {page_number}: {len(img_info)} image layer(s) processed]"
+        logger.warning(
+            "Tesseract OCR unavailable on scanned page %s (%s image layer(s)); "
+            "returning empty text with requires_human_verification=True.",
+            page_number,
+            len(img_info),
+        )
+        return "", 0.0, True, []
 
-    confidence = 0.88
-    has_critical = bool(CRITICAL_MEDICAL_VALUE_REGEX.search(raster_text))
-    requires_human_verification = has_critical and confidence < 0.90
-
-    return raster_text, confidence, requires_human_verification, []
+    return raster_text, 0.0, True, []
 
 
 def calculate_cer(reference: str, hypothesis: str) -> float:

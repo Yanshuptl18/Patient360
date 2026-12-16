@@ -16,7 +16,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
 
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
-  const [role, setRole] = useState<'reviewer' | 'researcher' | 'admin'>('reviewer');
+  const [role, setRole] = useState<'reviewer' | 'researcher' | 'patient'>('reviewer');
   const [otp, setOtp] = useState('');
   const [receivedOtp, setReceivedOtp] = useState<string | null>(null);
 
@@ -97,8 +97,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-fade-in overflow-y-auto">
-      <div className={`bg-white border border-slate-200 rounded-3xl w-full p-6 sm:p-8 shadow-xl relative my-8 transition-all text-slate-900 ${modalTab === 'demo' ? 'max-w-5xl' : 'max-w-lg'}`}>
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-fade-in overflow-y-auto">
+      <div className={`bg-white border border-slate-200 rounded-3xl w-full p-6 sm:p-8 shadow-xl relative my-4 max-h-[90vh] overflow-y-auto transition-all text-slate-900 ${modalTab === 'demo' ? 'max-w-5xl' : 'max-w-lg'}`}>
         {/* Close Button */}
         <button
           onClick={() => {
@@ -265,12 +265,12 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
                     <div className="relative">
                       <select
                         value={role}
-                        onChange={(e) => setRole(e.target.value as 'reviewer' | 'researcher' | 'admin')}
+                        onChange={(e) => setRole(e.target.value as 'reviewer' | 'researcher' | 'patient')}
                         className="w-full pl-9 pr-3.5 py-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 text-xs focus:outline-none focus:border-teal-600 transition-colors cursor-pointer"
                       >
                         <option value="reviewer">Clinical Reviewer / Physician (Patient Records & Synthesis)</option>
                         <option value="researcher">Clinical Researcher (Trials & Cross-Study Matrices)</option>
-                        <option value="admin">Department Security / Administrator</option>
+                        <option value="patient">Patient Portal (Personal Health Record)</option>
                       </select>
                       <Stethoscope className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                     </div>

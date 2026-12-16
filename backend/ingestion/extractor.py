@@ -93,9 +93,9 @@ def extract_pages_from_pdf(pdf_bytes: bytes) -> list[ExtractedPage]:
             # Detect scanned pages containing image layers
             if is_page_scanned(page):
                 ocr_text, ocr_conf, req_human, ocr_blocks = extract_text_with_ocr(page, page_number)
+                is_ocr = True
                 if ocr_text:
                     full_page_text = ocr_text
-                    is_ocr = True
                     is_blank = len(full_page_text) < 5
                     if ocr_blocks:
                         text_blocks = ocr_blocks

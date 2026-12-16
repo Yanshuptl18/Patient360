@@ -10,6 +10,7 @@ from backend.ingestion.ocr import (
     calculate_cer,
     calculate_wer,
     is_page_scanned,
+    is_tesseract_available,
     preprocess_scanned_image,
     render_page_to_image,
 )
@@ -107,7 +108,12 @@ def test_mixed_pdf_extraction() -> None:
 
     assert extracted_pages[1].page_number == 2
     assert extracted_pages[1].is_ocr is True
-    assert extracted_pages[1].ocr_confidence > 0.0
+    assert "[Scanned Document Page" not in extracted_pages[1].text
+    if is_tesseract_available():
+        assert extracted_pages[1].ocr_confidence > 0.0
+    else:
+        assert extracted_pages[1].ocr_confidence == 0.0
+        assert extracted_pages[1].requires_human_verification is True
 
 
 def test_cer_and_wer_metrics() -> None:

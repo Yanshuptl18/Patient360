@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Database, Cpu, HardDrive, RefreshCw, CheckCircle2, AlertTriangle, XCircle, Sparkles } from 'lucide-react';
 import { HealthResponse } from '../types';
+import api, { ApiError } from '../services/api';
 
 export const HealthStatus: React.FC = () => {
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -12,19 +13,15 @@ export const HealthStatus: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/v1/health');
-      if (res.status === 502 || res.status === 504) {
-        setError('Cloud service is warming up from free-tier standby. Rechecking in a few seconds...');
-        return;
-      }
-      if (!res.ok) {
-        throw new Error(`Server returned status ${res.status}`);
-      }
-      const data: HealthResponse = await res.json();
+      const data = await api.system.getHealth();
       setHealth(data);
       setLastChecked(new Date());
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'The service is temporarily unavailable.');
+      if (err instanceof ApiError && (err.statusCode === 502 || err.statusCode === 504)) {
+        setError('Cloud service is warming up from free-tier standby. Rechecking in a few seconds...');
+      } else {
+        setError(err instanceof Error ? err.message : 'The service is temporarily unavailable.');
+      }
     } finally {
       setLoading(false);
     }

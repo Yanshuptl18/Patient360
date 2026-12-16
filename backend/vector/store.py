@@ -95,6 +95,16 @@ class QdrantVectorStore:
                         code="VECTOR_STORE_UNAVAILABLE",
                         status_code=503,
                     ) from err
+                if not settings.ALLOW_DEV_FALLBACKS:
+                    logger.error(
+                        "Configured Qdrant connection failed and ALLOW_DEV_FALLBACKS is false; "
+                        "refusing silent in-memory fallback."
+                    )
+                    raise Patient360Exception(
+                        message="Configured Qdrant vector store connection failed; application startup is blocked.",
+                        code="VECTOR_STORE_UNAVAILABLE",
+                        status_code=503,
+                    ) from err
                 logger.warning(
                     f"Could not connect to Qdrant daemon ({err}). Falling back to in-memory embedded vector store."
                 )
