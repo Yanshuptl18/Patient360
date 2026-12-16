@@ -47,15 +47,10 @@ export const OperationalDashboard: React.FC = () => {
   const fetchCohort = useCallback(async () => {
     if (!token) return;
     try {
-      const res = await fetch('/api/v1/patients', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data: Patient[] = await res.json();
-        setPatients(data);
-        if (data.length > 0 && !selectedPatient) {
-          setSelectedPatient(data[0]);
-        }
+      const data = await api.patients.list();
+      setPatients(data);
+      if (data.length > 0 && !selectedPatient) {
+        setSelectedPatient(data[0]);
       }
     } catch {
       // Handled silently
@@ -65,13 +60,8 @@ export const OperationalDashboard: React.FC = () => {
   const fetchDocuments = useCallback(async (patientId: string) => {
     if (!token) return;
     try {
-      const res = await fetch(`/api/v1/documents?patient_id=${patientId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data: Document[] = await res.json();
-        setDocuments(data);
-      }
+      const data = await api.documents.list(patientId);
+      setDocuments(data);
     } catch {
       // Handled silently
     }

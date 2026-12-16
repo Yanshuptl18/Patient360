@@ -1,5 +1,3 @@
-version: "3.8"
-
 services:
   postgres:
     image: postgres:16-alpine
@@ -54,18 +52,20 @@ services:
       DEBUG: "false"
       DEMO_MODE: "false"
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-patient360_user}:${POSTGRES_PASSWORD:-patient360_production_password}@postgres:5432/${POSTGRES_DB:-patient360_db}
-      QDRANT_HOST: qdrant
-      QDRANT_PORT: 6333
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-change_me_qdrant_api_key}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["https://patient360.example.com"]}
+      CORS_ORIGIN_REGEX: ${CORS_ORIGIN_REGEX:-}
       SECRET_KEY: ${SECRET_KEY}
       LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash-lite}
       ALLOW_MOCK_IN_PRODUCTION: "false"
       LLM_FALLBACK_TO_MOCK: "false"
-      STORAGE_MODE: ephemeral
-      STORAGE_LOCAL_PATH: /app/storage/documents
+      STORAGE_MODE: persistent
+      STORAGE_LOCAL_PATH: /var/data/patient360_documents
     volumes:
-      - document_prod_storage:/app/storage/documents
+      - document_prod_storage:/var/data/patient360_documents
     depends_on:
       postgres:
         condition: service_healthy

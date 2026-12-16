@@ -122,7 +122,11 @@ class MockLLMProvider(BaseLLMProvider):
         # Check if query matches facts in retrieved passages
         has_relevant_evidence = False
 
-        query_tokens = set(re.findall(r"[a-z0-9\-]+", query))
+        # Normalize contractions/possessives (e.g. "patient's" -> "patient") and ignore <2-char tokens
+        normalized_query = re.sub(r"['’](?:s|re|ve|ll|d|t|m)\b", "", query)
+        query_tokens = {
+            tok for tok in re.findall(r"[a-z0-9\-]+", normalized_query) if len(tok) >= 2
+        }
         stopwords = {
             "what", "is", "the", "a", "an", "this", "that", "in", "on", "of", "and", "or",
             "patient", "has", "have", "had", "for", "with", "any", "are", "were", "to",
@@ -530,9 +534,12 @@ class OllamaLLMProvider(BaseLLMProvider):
             latency_ms = max(1, int((time.perf_counter() - start) * 1000))
             if res.status_code == 200:
                 models = [m.get("name", "") for m in res.json().get("models", [])]
-                # Check for model match (e.g. qwen3:4b or qwen3:4b-latest)
-                model_base = self.model_name.split(":")[0]
-                has_model = any(model_base in m for m in models)
+                # Match exact model:tag, quantization suffix (model:tag-q4...), or :latest when untagged
+                target = self.model_name.strip()
+                if ":" in target:
+                    has_model = any(m == target or m.startswith(f"{target}-") for m in models)
+                else:
+                    has_model = any(m == target or m.startswith(f"{target}:") for m in models)
                 if has_model:
                     return True, latency_ms, f"Ollama ({self.model_name}) online"
                 return (

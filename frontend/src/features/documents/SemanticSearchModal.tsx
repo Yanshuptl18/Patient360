@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { VectorSearchResultItem, VectorStatsResponse } from '../../types';
 import { useAuth } from '../auth/AuthContext';
+import api from '../../services/api';
 
 interface SemanticSearchModalProps {
   isOpen: boolean;
@@ -43,15 +44,8 @@ export const SemanticSearchModal: React.FC<SemanticSearchModalProps> = ({
 
     const fetchStats = async () => {
       try {
-        const response = await fetch('/api/v1/vector/stats', {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
-        if (response.ok) {
-          const data: VectorStatsResponse = await response.json();
-          setStats(data);
-        }
+        const data = await api.documents.getVectorStats();
+        setStats(data);
       } catch (err) {
         console.warn('Unable to load collection statistics:', err);
       }
@@ -71,26 +65,12 @@ export const SemanticSearchModal: React.FC<SemanticSearchModalProps> = ({
     setHasSearched(true);
 
     try {
-      const response = await fetch('/api/v1/vector/search', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          query: query.trim(),
-          patient_id: patientId,
-          top_k: topK,
-          score_threshold: 0.0,
-        }),
+      const data = await api.documents.vectorSearch({
+        query: query.trim(),
+        patient_id: patientId,
+        top_k: topK,
+        score_threshold: 0.0,
       });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.detail || 'We could not complete your search.');
-      }
-
-      const data: VectorSearchResultItem[] = await response.json();
       setResults(data);
     } catch (err: unknown) {
       if (err instanceof Error) {

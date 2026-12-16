@@ -1,7 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { X, UploadCloud, FileText, AlertCircle } from 'lucide-react';
 import { Document, DocType } from '../../types';
-import { useAuth } from '../auth/AuthContext';
+import api from '../../services/api';
 
 interface DocumentUploadModalProps {
   isOpen: boolean;
@@ -18,7 +18,6 @@ export const DocumentUploadModal: React.FC<DocumentUploadModalProps> = ({
   patientName,
   onDocumentUploaded,
 }) => {
-  const { token } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -77,20 +76,7 @@ export const DocumentUploadModal: React.FC<DocumentUploadModalProps> = ({
     formData.append('patient_id', patientId);
 
     try {
-      const response = await fetch('/api/v1/documents', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.detail?.message || errorData.detail || 'Failed to upload document.');
-      }
-
-      const created: Document = await response.json();
+      const created = await api.documents.upload(formData);
       onDocumentUploaded(created);
       onClose();
     } catch (err: unknown) {

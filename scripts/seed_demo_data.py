@@ -164,7 +164,7 @@ def seed_demo_data(override_session: Session | None = None) -> None:
                 db.flush()
                 patients_map[p.mrn_synthetic] = p
             else:
-                patients_map[p_data["mrn_synthetic"]] = existing
+                patients_map[str(p_data["mrn_synthetic"])] = existing
 
         # 3. Grant Permissions
         logger.info("3. Configuring user-patient RBAC mappings...")
@@ -642,7 +642,7 @@ def seed_demo_data(override_session: Session | None = None) -> None:
         ]
 
         for s_spec in studies_data:
-            assigned_doc = created_docs_map.get(s_spec["filename"])
+            assigned_doc = created_docs_map.get(str(s_spec["filename"]))
             if not assigned_doc:
                 continue
 

@@ -15,6 +15,7 @@ import {
 import { CitationItem, RAGQueryResponse } from '../../types';
 import { useAuth } from '../auth/AuthContext';
 import { PDFCitationViewerModal } from '../documents/PDFCitationViewerModal';
+import api from '../../services/api';
 
 interface ClinicalRAGPanelProps {
   patientId: string;
@@ -61,25 +62,7 @@ export const ClinicalRAGPanel: React.FC<ClinicalRAGPanelProps> = ({
     setFeedbackSubmitted(null);
 
     try {
-      const res = await fetch('/api/v1/rag/query', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          query: query.trim(),
-          patient_id: patientId,
-          top_k: topK,
-        }),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || 'We could not complete your search of the medical records.');
-      }
-
-      const data: RAGQueryResponse = await res.json();
+      const data = await api.rag.query(query.trim(), patientId, topK);
       setResponse(data);
       if (data.citations.length > 0) {
         setSelectedCitation(data.citations[0]);
@@ -104,20 +87,13 @@ export const ClinicalRAGPanel: React.FC<ClinicalRAGPanelProps> = ({
     if (!response || !token) return;
     setIsSubmittingFeedback(true);
     try {
-      await fetch('/api/v1/rag/feedback', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          patient_id: patientId,
-          query: response.query,
-          answer: response.answer,
-          rating: feedbackRating,
-          issue_type: feedbackRating === 'negative' ? feedbackIssue : undefined,
-          comment: feedbackComment.trim() || undefined,
-        }),
+      await api.rag.submitFeedback({
+        patient_id: patientId,
+        query: response.query,
+        answer: response.answer,
+        rating: feedbackRating,
+        issue_type: feedbackRating === 'negative' ? feedbackIssue : undefined,
+        comment: feedbackComment.trim() || undefined,
       });
       setFeedbackSubmitted(feedbackRating);
       setIsFeedbackOpen(false);

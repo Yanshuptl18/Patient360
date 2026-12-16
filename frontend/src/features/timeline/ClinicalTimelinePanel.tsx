@@ -24,6 +24,7 @@ import {
 } from '../../types';
 import { useAuth } from '../auth/AuthContext';
 import { PDFCitationViewerModal } from '../documents/PDFCitationViewerModal';
+import api from '../../services/api';
 
 interface ClinicalTimelinePanelProps {
   patientId: string;
@@ -55,17 +56,7 @@ export const ClinicalTimelinePanel: React.FC<ClinicalTimelinePanelProps> = ({
     setIsLoading(true);
     setError(null);
     try {
-      const res = await fetch(
-        `/api/v1/timeline/patients/${patientId}?order=${sortOrder}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        }
-      );
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.detail || err.error?.message || 'We could not load the medical timeline.');
-      }
-      const data: PatientTimelineResponse = await res.json();
+      const data = await api.timeline.getTimeline(patientId, { order: sortOrder });
       setTimelineData(data);
     } catch (err: unknown) {
       if (err instanceof Error) {
@@ -87,17 +78,7 @@ export const ClinicalTimelinePanel: React.FC<ClinicalTimelinePanelProps> = ({
     setIsExtracting(true);
     setError(null);
     try {
-      const res = await fetch(`/api/v1/timeline/patients/${patientId}/extract`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ patient_id: patientId, force_reextract: true }),
-      });
-      if (!res.ok) {
-        throw new Error('Could not identify events in medical documents.');
-      }
+      await api.timeline.extractEvents(patientId);
       await fetchTimeline();
     } catch (err: unknown) {
       if (err instanceof Error) {

@@ -1,4 +1,4 @@
-import random
+import secrets
 import time
 from typing import Annotated
 
@@ -17,7 +17,7 @@ from backend.auth.service import (
     seed_default_users,
 )
 from backend.core.config import settings
-from backend.core.exceptions import AuthenticationError, AuthorizationError
+from backend.core.exceptions import AuthenticationError, AuthorizationError, Patient360Exception
 from backend.core.security import create_access_token, create_refresh_token, decode_token
 from backend.models.user import User
 from backend.schemas.audit import AuditLogResponse
@@ -38,8 +38,40 @@ from backend.schemas.auth import (
 
 router = APIRouter()
 
-# In-memory OTP registry for verification sessions
+# In-memory OTP registry and rate-limit tracker for verification sessions
 OTP_REGISTRY: dict[str, dict] = {}
+OTP_RATE_LIMITS: dict[str, list[float]] = {}
+OTP_TTL_SECONDS = 600.0
+OTP_MAX_ATTEMPTS = 5
+OTP_RATE_LIMIT_WINDOW_SECONDS = 300.0
+OTP_RATE_LIMIT_MAX_REQUESTS = 5
+PUBLIC_REGISTRATION_ROLES: frozenset[RoleEnum] = frozenset(
+    {RoleEnum.REVIEWER, RoleEnum.RESEARCHER, RoleEnum.PATIENT}
+)
+
+
+def _should_expose_dev_otp() -> bool:
+    """Return True only in explicit local development or test configurations, never in production."""
+    if settings.is_production:
+        return False
+    if settings.EXPOSE_DEV_OTP:
+        return True
+    if settings.is_testing:
+        return True
+    return settings.ENVIRONMENT == "development" and settings.DEBUG and settings.DEMO_MODE
+
+
+def _ensure_otp_available() -> None:
+    """Disable OTP endpoints in production until an email delivery provider is configured."""
+    if settings.is_production:
+        raise Patient360Exception(
+            message=(
+                "Email OTP authentication is unavailable in production because no email delivery "
+                "provider is configured. Please sign in with your institutional password."
+            ),
+            code="OTP_UNAVAILABLE",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
 
 
 @router.post("/otp/request", response_model=OtpResponse)
@@ -50,11 +82,43 @@ def request_otp(
 ) -> OtpResponse:
     """
     Dispatches a 6-digit one-time verification code (OTP) to the specified clinical email.
-    Supports seamless login and registration for healthcare clinicians and researchers.
+    Supports seamless login and non-privileged registration for healthcare clinicians and researchers.
     """
+    _ensure_otp_available()
+    if otp_in.role not in PUBLIC_REGISTRATION_ROLES:
+        raise AuthorizationError(
+            "Public registration is restricted to approved non-privileged roles "
+            "(reviewer, researcher, patient). Privileged accounts require administrator provisioning."
+        )
+
     email = otp_in.email.lower().strip()
-    code = f"{random.randint(100000, 999999)}"
-    expires_at = time.time() + 600.0  # 10 minutes TTL
+    ip_addr = request.client.host if request.client else "unknown"
+    user_agent = request.headers.get("user-agent", "unknown")
+
+    now = time.time()
+    window_start = now - OTP_RATE_LIMIT_WINDOW_SECONDS
+    recent_requests = [ts for ts in OTP_RATE_LIMITS.get(email, []) if ts > window_start]
+    if len(recent_requests) >= OTP_RATE_LIMIT_MAX_REQUESTS:
+        OTP_RATE_LIMITS[email] = recent_requests
+        log_audit_event(
+            db,
+            action="OTP_RATE_LIMITED",
+            resource_type="auth",
+            ip_address=ip_addr,
+            user_agent=user_agent,
+            status="DENIED",
+            details={"email": email},
+        )
+        raise Patient360Exception(
+            message="Too many verification code requests. Please wait before requesting another code.",
+            code="RATE_LIMITED",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+    recent_requests.append(now)
+    OTP_RATE_LIMITS[email] = recent_requests
+
+    code = f"{secrets.randbelow(900000) + 100000}"
+    expires_at = now + OTP_TTL_SECONDS
 
     OTP_REGISTRY[email] = {
         "code": code,
@@ -63,9 +127,6 @@ def request_otp(
         "full_name": otp_in.full_name,
         "role": otp_in.role,
     }
-
-    ip_addr = request.client.host if request.client else "unknown"
-    user_agent = request.headers.get("user-agent", "unknown")
 
     log_audit_event(
         db,
@@ -81,7 +142,7 @@ def request_otp(
         status="success",
         message="A 6-digit verification code has been dispatched to your email address.",
         email=email,
-        dev_otp=code,
+        dev_otp=code if _should_expose_dev_otp() else None,
     )
 
 
@@ -92,9 +153,10 @@ def verify_otp(
     db: Annotated[Session, Depends(get_db)],
 ) -> TokenResponse:
     """
-    Verifies the 6-digit OTP code, provisions new user accounts if not present,
+    Verifies the 6-digit OTP code, provisions non-privileged user accounts if not present,
     and returns JWT access and refresh tokens.
     """
+    _ensure_otp_available()
     email = verify_in.email.lower().strip()
     session = OTP_REGISTRY.get(email)
 
@@ -105,33 +167,41 @@ def verify_otp(
         OTP_REGISTRY.pop(email, None)
         raise AuthenticationError("The verification code has expired. Please request a new code.")
 
-    if session["attempts"] >= 5:
+    if session["attempts"] >= OTP_MAX_ATTEMPTS:
         OTP_REGISTRY.pop(email, None)
         raise AuthenticationError("Maximum verification attempts exceeded. Please request a new code.")
 
-    if verify_in.otp.strip() != session["code"]:
+    if not secrets.compare_digest(verify_in.otp.strip(), str(session["code"])):
         session["attempts"] += 1
+        if session["attempts"] >= OTP_MAX_ATTEMPTS:
+            OTP_REGISTRY.pop(email, None)
+            raise AuthenticationError("Maximum verification attempts exceeded. Please request a new code.")
         raise AuthenticationError("Invalid verification code. Please check your email and try again.")
 
-    # Code verified successfully! Consume session
+    # Code verified successfully! Consume session immediately to prevent reuse
     OTP_REGISTRY.pop(email, None)
 
-    # Locate user or auto-register new medical professional
+    # Locate user or auto-register non-privileged user
     user = get_user_by_email(db, email=email)
     if not user:
+        requested_role = verify_in.role or session.get("role") or RoleEnum.REVIEWER
+        if requested_role not in PUBLIC_REGISTRATION_ROLES:
+            raise AuthorizationError(
+                "Public registration is restricted to approved non-privileged roles "
+                "(reviewer, researcher, patient). Privileged accounts require administrator provisioning."
+            )
         full_name = (
             verify_in.full_name
             or session.get("full_name")
             or email.split("@")[0].replace(".", " ").replace("_", " ").title()
         )
-        role = verify_in.role or session.get("role") or RoleEnum.REVIEWER
-        rand_secret = f"ClinicianSecure!{random.randint(100000, 999999)}"
+        rand_secret = secrets.token_urlsafe(24)
         user = create_user(
             db,
             user_in=UserCreate(
                 email=email,
                 full_name=full_name,
-                role=role,
+                role=requested_role,
                 password=rand_secret,
             ),
         )
@@ -284,13 +354,11 @@ def seed_demo_accounts(
     db: Annotated[Session, Depends(get_db)],
 ) -> list[UserResponse]:
     """
-    Public utility endpoint in development mode to seed demo persona accounts:
-    - Sarah Jenkins (admin@patient360.org)
-    - Dr. Evelyn Reed (reviewer@patient360.org)
-    - Dr. Marcus Vance (researcher@patient360.org)
-    - Alex Chen (demo@patient360.org)
-    All default passwords: 'Patient360Secure!'
+    Development/testing-only endpoint to seed synthetic demo persona accounts.
+    Disabled in production or when DEMO_MODE is false.
     """
+    if settings.is_production or not settings.DEMO_MODE:
+        raise AuthorizationError("Demo user seeding is disabled on this server.")
     seeded = seed_default_users(db)
     return [UserResponse.model_validate(u) for u in seeded.values()]
 
@@ -299,9 +367,9 @@ def seed_demo_accounts(
 def get_demo_roles() -> DemoRolesResponse:
     """
     Returns the list of available one-click demo personas and demo mode status.
-    If demo mode is disabled, returns an empty role list.
+    If demo mode is disabled or running in production, returns an empty role list.
     """
-    if not settings.DEMO_MODE:
+    if settings.is_production or not settings.DEMO_MODE:
         return DemoRolesResponse(demo_mode=False, roles=[])
 
     roles_list = [
@@ -331,7 +399,7 @@ def demo_login(
     Instantly provisions/retrieves the designated demo user role,
     configures their patient permissions, and returns real signed JWT session tokens.
     """
-    if not settings.DEMO_MODE:
+    if settings.is_production or not settings.DEMO_MODE:
         raise AuthorizationError("One-click demo mode is disabled on this server.")
 
     user = ensure_demo_user_and_permissions(db, role_key=demo_in.role_key)

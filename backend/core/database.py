@@ -59,6 +59,12 @@ def _create_robust_engine() -> Engine:
         if settings.is_production:
             logger.error("Production database connection failed; refusing an ephemeral fallback database.")
             raise RuntimeError("Production PostgreSQL connection failed; application startup is blocked.") from err
+        if not (settings.is_testing or settings.ALLOW_DEV_FALLBACKS):
+            logger.error(
+                "Configured database connection failed and ALLOW_DEV_FALLBACKS is false; "
+                "refusing silent SQLite fallback."
+            )
+            raise RuntimeError("Configured database connection failed; application startup is blocked.") from err
 
         from backend.audit.sanitizer import sanitize_text
 

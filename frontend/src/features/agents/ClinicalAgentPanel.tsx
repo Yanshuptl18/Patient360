@@ -21,6 +21,7 @@ import {
   WorkflowStepLog,
 } from '../../types';
 import { useAuth } from '../auth/AuthContext';
+import api from '../../services/api';
 
 interface ClinicalAgentPanelProps {
   patientId: string;
@@ -54,15 +55,10 @@ export const ClinicalAgentPanel: React.FC<ClinicalAgentPanelProps> = ({
   const fetchPatientRuns = useCallback(async () => {
     if (!patientId || !token) return;
     try {
-      const res = await fetch(`/api/v1/agents/patients/${patientId}/runs`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data: AgentRunSnapshot[] = await res.json();
-        setRuns(data);
-        if (data.length > 0 && !activeRun) {
-          setActiveRun(data[0]);
-        }
+      const data = await api.agents.listRuns(patientId);
+      setRuns(data);
+      if (data.length > 0 && !activeRun) {
+        setActiveRun(data[0]);
       }
     } catch {
       // Handled silently
@@ -81,25 +77,7 @@ export const ClinicalAgentPanel: React.FC<ClinicalAgentPanelProps> = ({
     setError(null);
 
     try {
-      const res = await fetch('/api/v1/agents/runs', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          patient_id: patientId,
-          query: query.trim(),
-          max_iterations: maxIterations,
-        }),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData?.error?.message || 'We could not complete this investigation.');
-      }
-
-      const snapshot: AgentRunSnapshot = await res.json();
+      const snapshot = await api.agents.startRun(patientId, query.trim(), maxIterations);
       setActiveRun(snapshot);
       setRuns((prev) => [snapshot, ...prev]);
       setQuery('');
@@ -118,31 +96,15 @@ export const ClinicalAgentPanel: React.FC<ClinicalAgentPanelProps> = ({
     setError(null);
 
     try {
-      const res = await fetch(`/api/v1/agents/runs/${activeRun.run_id}/review`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          approved,
-          feedback: clinicianFeedback.trim() || null,
-        }),
-      });
+      await api.agents.reviewRun(
+        activeRun.run_id,
+        approved,
+        clinicianFeedback.trim() || undefined
+      );
 
-      if (!res.ok) {
-        const errData = await res.json();
-        throw new Error(errData?.error?.message || 'Review submission failed.');
-      }
-
-      const snapRes = await fetch(`/api/v1/agents/runs/${activeRun.run_id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (snapRes.ok) {
-        const updatedSnap: AgentRunSnapshot = await snapRes.json();
-        setActiveRun(updatedSnap);
-        setRuns((prev) => prev.map((r) => (r.run_id === updatedSnap.run_id ? updatedSnap : r)));
-      }
+      const updatedSnap = await api.agents.getRun(activeRun.run_id);
+      setActiveRun(updatedSnap);
+      setRuns((prev) => prev.map((r) => (r.run_id === updatedSnap.run_id ? updatedSnap : r)));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Review action failed.');
     } finally {

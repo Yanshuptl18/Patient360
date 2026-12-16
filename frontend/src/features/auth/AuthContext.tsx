@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { User, LoginResponse, DemoRoleItem, DemoRolesResponse } from '../../types';
+import { User, DemoRoleItem } from '../../types';
+import api, { ApiError } from '../../services/api';
 
 interface AuthContextType {
   user: User | null;
@@ -35,74 +36,52 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4000);
-
       try {
-        const res = await fetch('/api/v1/auth/me', {
-          headers: {
-            Authorization: `Bearer ${storedToken}`,
-          },
-          signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
-
-        if (res.ok) {
-          const profile: User = await res.json();
-          setUser(profile);
-          setToken(storedToken);
-        } else {
-          // Token expired or invalid
-          localStorage.removeItem('patient360_access_token');
-          setToken(null);
-          setUser(null);
-        }
+        const profile = await api.auth.getMe({ timeoutMs: 4000 });
+        setUser(profile);
+        setToken(storedToken);
       } catch (err) {
         console.warn('Could not restore auth session:', err);
         localStorage.removeItem('patient360_access_token');
         setToken(null);
         setUser(null);
       } finally {
-        clearTimeout(timeoutId);
         setLoading(false);
       }
     };
 
     const fetchDemoRoles = async () => {
       try {
-        const res = await fetch('/api/v1/auth/demo-roles');
-        if (res.ok) {
-          const data: DemoRolesResponse = await res.json();
-          setDemoMode(data.demo_mode);
-          setDemoRoles(data.roles);
-        }
+        const data = await api.auth.getDemoRoles();
+        setDemoMode(data.demo_mode);
+        setDemoRoles(data.roles);
       } catch (err) {
         console.warn('Could not fetch demo roles:', err);
       }
     };
 
+    const handleAuthExpired = () => {
+      localStorage.removeItem('patient360_access_token');
+      setToken(null);
+      setUser(null);
+    };
+
+    window.addEventListener('patient360:auth-expired', handleAuthExpired);
     restoreSession();
     fetchDemoRoles();
+    return () => {
+      window.removeEventListener('patient360:auth-expired', handleAuthExpired);
+    };
   }, []);
 
   const requestOtp = async (email: string, fullName?: string, role?: string): Promise<{ dev_otp?: string; message: string }> => {
     setError(null);
     try {
-      const res = await fetch('/api/v1/auth/otp/request', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, full_name: fullName || null, role: role || 'reviewer' }),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData?.error?.message || errData?.detail || 'Failed to dispatch verification code.');
-      }
-
-      const data = await res.json();
+      const data = await api.auth.requestOtp(email, fullName, role);
       return { dev_otp: data.dev_otp, message: data.message };
-    } catch (err: any) {
-      setError(err.message || 'Error requesting verification code');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Error requesting verification code';
+      setError(message);
       throw err;
     }
   };
@@ -110,23 +89,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const verifyOtp = async (email: string, otp: string, fullName?: string, role?: string): Promise<void> => {
     setError(null);
     try {
-      const res = await fetch('/api/v1/auth/otp/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, otp, full_name: fullName || null, role: role || 'reviewer' }),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData?.error?.message || errData?.detail || 'Verification failed. Please check the code.');
-      }
-
-      const data: LoginResponse = await res.json();
+      const data = await api.auth.verifyOtp(email, otp, fullName, role);
       localStorage.setItem('patient360_access_token', data.access_token);
       setToken(data.access_token);
       setUser(data.user);
-    } catch (err: any) {
-      setError(err.message || 'Verification failed');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Verification failed';
+      setError(message);
       throw err;
     }
   };
@@ -134,23 +103,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (email: string, password: string) => {
     setError(null);
     try {
-      const res = await fetch('/api/v1/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData?.error?.message || 'Authentication failed. Please verify credentials.');
-      }
-
-      const data: LoginResponse = await res.json();
+      const data = await api.auth.login(email, password);
       localStorage.setItem('patient360_access_token', data.access_token);
       setToken(data.access_token);
       setUser(data.user);
-    } catch (err: any) {
-      setError(err.message || 'Login failed');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Login failed';
+      setError(message);
       throw err;
     }
   };
@@ -163,34 +122,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     while (attempts < maxAttempts) {
       attempts++;
       try {
-        const res = await fetch('/api/v1/auth/demo-login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ role_key: roleKey }),
-        });
-
-        if (res.status === 502 || res.status === 504) {
-          if (attempts < maxAttempts) {
-            // Free-tier cloud server is spinning up from cold sleep; wait 3s and retry
-            await new Promise((resolve) => setTimeout(resolve, 3000));
-            continue;
-          }
-          throw new Error('Cloud service is waking up from free-tier sleep. Please try once more in a few seconds.');
-        }
-
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData?.detail || errData?.error?.message || 'Demo authentication failed.');
-        }
-
-        const data: LoginResponse = await res.json();
+        const data = await api.auth.demoLogin(roleKey);
         localStorage.setItem('patient360_access_token', data.access_token);
         setToken(data.access_token);
         setUser(data.user);
         return;
-      } catch (err: any) {
+      } catch (err: unknown) {
+        if (err instanceof ApiError && (err.statusCode === 502 || err.statusCode === 504)) {
+          if (attempts < maxAttempts) {
+            await new Promise((resolve) => setTimeout(resolve, 3000));
+            continue;
+          }
+          const wakeErr = new Error('Cloud service is waking up from free-tier sleep. Please try once more in a few seconds.');
+          setError(wakeErr.message);
+          throw wakeErr;
+        }
         if (attempts >= maxAttempts) {
-          setError(err.message || 'Demo login failed');
+          const message = err instanceof Error ? err.message : 'Demo login failed';
+          setError(message);
           throw err;
         }
         await new Promise((resolve) => setTimeout(resolve, 2000));

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Layers, FileText, Hash, Calendar, AlertCircle } from 'lucide-react';
 import { Document, DocumentChunk } from '../../types';
 import { useAuth } from '../auth/AuthContext';
+import api from '../../services/api';
 
 interface ChunkInspectorModalProps {
   isOpen: boolean;
@@ -34,15 +35,7 @@ export const ChunkInspectorModal: React.FC<ChunkInspectorModalProps> = ({
       setIsLoading(true);
       setError(null);
       try {
-        const response = await fetch(`/api/v1/documents/${activeDocId}/chunks`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
-        if (!response.ok) {
-          throw new Error('Failed to load document content.');
-        }
-        const data: DocumentChunk[] = await response.json();
+        const data = await api.documents.getChunks(activeDocId);
         setChunks(data);
       } catch (err: unknown) {
         if (err instanceof Error) {

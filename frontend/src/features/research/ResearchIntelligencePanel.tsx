@@ -22,6 +22,7 @@ import {
   DossierExportResponse,
 } from '../../types';
 import { useAuth } from '../auth/AuthContext';
+import api from '../../services/api';
 
 export const ResearchIntelligencePanel: React.FC = () => {
   const { token } = useAuth();
@@ -47,15 +48,10 @@ export const ResearchIntelligencePanel: React.FC = () => {
     setIsLoading(true);
     setError(null);
     try {
-      const url = new URL('/api/v1/research/studies', window.location.origin);
-      if (searchQuery.trim()) url.searchParams.append('search', searchQuery.trim());
-      if (selectedDesign !== 'all') url.searchParams.append('study_design', selectedDesign);
-
-      const res = await fetch(url.toString(), {
-        headers: { Authorization: `Bearer ${token}` },
+      const data = await api.research.listStudies({
+        search: searchQuery.trim() || undefined,
+        studyDesign: selectedDesign,
       });
-      if (!res.ok) throw new Error('Failed to load clinical research studies.');
-      const data: ResearchStudy[] = await res.json();
       setStudies(data);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to retrieve research studies.');
@@ -87,19 +83,10 @@ export const ResearchIntelligencePanel: React.FC = () => {
     setIsComparing(true);
     setError(null);
     try {
-      const res = await fetch('/api/v1/research/compare', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          study_ids: selectedStudyIds,
-          comparison_topic: comparisonTopic.trim() || undefined,
-        }),
-      });
-      if (!res.ok) throw new Error('Failed to generate study comparison.');
-      const data: StudyComparisonMatrix = await res.json();
+      const data = await api.research.compareStudies(
+        selectedStudyIds,
+        comparisonTopic.trim() || undefined
+      );
       setMatrix(data);
       setExportedDossier(null);
     } catch (err: unknown) {
@@ -114,20 +101,11 @@ export const ResearchIntelligencePanel: React.FC = () => {
     setIsExporting(true);
     setError(null);
     try {
-      const res = await fetch('/api/v1/research/export', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          study_ids: selectedStudyIds,
-          comparison_topic: comparisonTopic.trim() || undefined,
-          title: `Evidence Summary: ${comparisonTopic.trim() || 'Biomedical Synthesis'}`,
-        }),
-      });
-      if (!res.ok) throw new Error('Failed to export evidence summary.');
-      const data: DossierExportResponse = await res.json();
+      const data = await api.research.exportStudies(
+        selectedStudyIds,
+        comparisonTopic.trim() || undefined,
+        `Evidence Summary: ${comparisonTopic.trim() || 'Biomedical Synthesis'}`
+      );
       setExportedDossier(data);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Evidence summary export failed.');

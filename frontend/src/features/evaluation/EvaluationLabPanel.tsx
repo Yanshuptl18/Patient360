@@ -18,6 +18,7 @@ import {
   EvaluationItemResult,
 } from '../../types';
 import { useAuth } from '../auth/AuthContext';
+import api from '../../services/api';
 
 export const EvaluationLabPanel: React.FC = () => {
   const { token } = useAuth();
@@ -41,15 +42,10 @@ export const EvaluationLabPanel: React.FC = () => {
     if (!token) return;
     setIsLoadingRuns(true);
     try {
-      const res = await fetch('/api/v1/evaluation/runs?limit=15', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data: EvaluationRunSummary[] = await res.json();
-        setRuns(data);
-        if (data.length > 0 && !selectedRunId) {
-          setSelectedRunId(data[0].id);
-        }
+      const data = await api.evaluation.getHistory(15);
+      setRuns(data);
+      if (data.length > 0 && !selectedRunId) {
+        setSelectedRunId(data[0].id);
       }
     } catch (err: unknown) {
       console.error('Failed to load evaluation runs:', err);
@@ -62,13 +58,8 @@ export const EvaluationLabPanel: React.FC = () => {
     async (runId: string) => {
       if (!token) return;
       try {
-        const res = await fetch(`/api/v1/evaluation/runs/${runId}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.ok) {
-          const data: EvaluationRun = await res.json();
-          setCurrentRun(data);
-        }
+        const data = await api.evaluation.getRun(runId);
+        setCurrentRun(data);
       } catch (err: unknown) {
         console.error('Failed to load run detail:', err);
       }
@@ -91,25 +82,11 @@ export const EvaluationLabPanel: React.FC = () => {
     setIsRunning(true);
     setError(null);
     try {
-      const res = await fetch('/api/v1/evaluation/runs', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          name: `Benchmark Run (${retrievalMode.replace('_', ' ').toUpperCase()})`,
-          mode: retrievalMode,
-          limit: 50,
-        }),
+      const runData = await api.evaluation.runBenchmark({
+        name: `Benchmark Run (${retrievalMode.replace('_', ' ').toUpperCase()})`,
+        mode: retrievalMode,
+        limit: 50,
       });
-
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.detail?.message || 'Benchmark execution failed.');
-      }
-
-      const runData: EvaluationRun = await res.json();
       setCurrentRun(runData);
       setSelectedRunId(runData.id);
       fetchRuns();

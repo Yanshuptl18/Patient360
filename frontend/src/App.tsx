@@ -15,6 +15,7 @@ import { EvaluationLabPanel } from './features/evaluation/EvaluationLabPanel';
 import { PatientPortal } from './features/patient/PatientPortal';
 import { OperationalDashboard } from './features/admin/OperationalDashboard';
 import { Patient, Document } from './types';
+import api from './services/api';
 import {
   FileText,
   Clock,
@@ -59,16 +60,11 @@ const MainContent: React.FC = () => {
     let isMounted = true;
     const loadInitialPatient = async () => {
       try {
-        const res = await fetch('/api/v1/patients', {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.ok && isMounted) {
-          const data: Patient[] = await res.json();
-          if (data.length > 0) {
-            // Default to Eleanor Vance (SYNTH-10001) for rich demonstration dossier, or first patient
-            const primary = data.find((p) => p.mrn_synthetic === 'SYNTH-10001') || data[0];
-            setSelectedPatient(primary);
-          }
+        const data = await api.patients.list();
+        if (isMounted && data.length > 0) {
+          // Default to Eleanor Vance (SYNTH-10001) for rich demonstration dossier, or first patient
+          const primary = data.find((p) => p.mrn_synthetic === 'SYNTH-10001') || data[0];
+          setSelectedPatient(primary);
         }
       } catch (err) {
         console.warn('Could not load initial patient:', err);
@@ -85,15 +81,8 @@ const MainContent: React.FC = () => {
     async (patientId: string) => {
       if (!token) return;
       try {
-        const response = await fetch(`/api/v1/documents?patient_id=${patientId}`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
-        if (response.ok) {
-          const data: Document[] = await response.json();
-          setDocuments(data);
-        }
+        const data = await api.documents.list(patientId);
+        setDocuments(data);
       } catch {
         // Handled silently
       }

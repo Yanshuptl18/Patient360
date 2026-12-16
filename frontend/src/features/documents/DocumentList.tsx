@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Document, DocType } from '../../types';
 import { useAuth } from '../auth/AuthContext';
+import api from '../../services/api';
 import { DocumentUploadModal } from './DocumentUploadModal';
 import { ChunkInspectorModal } from './ChunkInspectorModal';
 import { SemanticSearchModal } from './SemanticSearchModal';
@@ -39,7 +40,7 @@ export const DocumentList: React.FC<DocumentListProps> = ({
   documents,
   onRefresh,
 }) => {
-  const { token, user } = useAuth();
+  const { user } = useAuth();
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [filterType, setFilterType] = useState<string>('all');
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
@@ -50,15 +51,7 @@ export const DocumentList: React.FC<DocumentListProps> = ({
   const handleIngest = async (doc: Document) => {
     setIsIngestingId(doc.id);
     try {
-      const response = await fetch(`/api/v1/documents/${doc.id}/ingest`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-      if (!response.ok) {
-        throw new Error('Document processing failed.');
-      }
+      await api.documents.ingest(doc.id);
       onRefresh();
     } catch (err) {
       console.error('Processing error:', err);
@@ -74,17 +67,7 @@ export const DocumentList: React.FC<DocumentListProps> = ({
 
   const handleDownload = async (doc: Document) => {
     try {
-      const response = await fetch(`/api/v1/documents/${doc.id}/download`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error('Download failed or unauthorized.');
-      }
-
-      const blob = await response.blob();
+      const blob = await api.documents.downloadBlob(doc.id);
       const url = window.URL.createObjectURL(blob);
       const a = window.document.createElement('a');
       a.href = url;
@@ -104,15 +87,8 @@ export const DocumentList: React.FC<DocumentListProps> = ({
     }
     setIsDeletingId(docId);
     try {
-      const response = await fetch(`/api/v1/documents/${docId}`, {
-        method: 'DELETE',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-      if (response.ok) {
-        onRefresh();
-      }
+      await api.documents.delete(docId);
+      onRefresh();
     } catch (err) {
       console.error('Failed to delete document:', err);
     } finally {

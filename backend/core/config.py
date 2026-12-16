@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     ENVIRONMENT: Literal["development", "testing", "production"] = "development"
     DEBUG: bool = True
     DEMO_MODE: bool = True
+    EXPOSE_DEV_OTP: bool = False
+    ALLOW_DEV_FALLBACKS: bool = False
 
     # Server Bind Configuration
     BACKEND_HOST: str = "127.0.0.1"
@@ -108,6 +110,10 @@ class Settings(BaseSettings):
                 raise ValueError("DEBUG must be false in production mode.")
             if self.DEMO_MODE:
                 raise ValueError("DEMO_MODE must be false in production mode.")
+            if self.EXPOSE_DEV_OTP:
+                raise ValueError("EXPOSE_DEV_OTP must be false in production mode.")
+            if self.ALLOW_DEV_FALLBACKS:
+                raise ValueError("ALLOW_DEV_FALLBACKS must be false in production mode.")
             if not self.DATABASE_URL.lower().startswith(("postgres://", "postgresql://", "postgresql+")):
                 raise ValueError("DATABASE_URL must use the existing managed PostgreSQL provider in production.")
             if not self.QDRANT_URL or not self.QDRANT_API_KEY:
@@ -166,6 +172,11 @@ class Settings(BaseSettings):
             self.LLM_FALLBACK_TO_MOCK = False
             self.ALLOW_MOCK_IN_PRODUCTION = False
         return self
+
+    @property
+    def jwt_signing_secret(self) -> str:
+        """Returns the single canonical secret used for JWT signing and verification."""
+        return self.JWT_SECRET_KEY or self.SECRET_KEY
 
     @property
     def is_testing(self) -> bool:
