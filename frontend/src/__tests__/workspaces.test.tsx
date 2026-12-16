@@ -130,7 +130,7 @@ describe('Five Role-Based Workspaces End-to-End Rendering', () => {
     });
 
     expect(screen.getAllByText('Care Coordination and Patient Monitoring').length).toBeGreaterThan(0);
-    expect(screen.getByText('Patient Summary & Alerts')).toBeDefined();
+    expect(await screen.findByText('Patient Summary & Alerts')).toBeDefined();
     expect(screen.getByText('Current Medication Regimen')).toBeDefined();
     expect(screen.getByText('Documented Allergies & Sensitivities')).toBeDefined();
     expect(screen.getByText('Metformin HCl')).toBeDefined();
