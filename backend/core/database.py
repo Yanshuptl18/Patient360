@@ -48,8 +48,12 @@ def _create_robust_engine() -> Engine:
             logger.error("Production database connection failed; refusing an ephemeral fallback database.")
             raise RuntimeError("Production PostgreSQL connection failed; application startup is blocked.") from err
 
+        from backend.audit.sanitizer import sanitize_text
+
+        safe_target = db_url.split("@")[-1] if "@" in db_url else db_url
+        safe_err = sanitize_text(str(err))
         logger.warning(
-            f"Configured database ({db_url}) initialization failed: {err}. "
+            f"Configured database ({safe_target}) initialization failed: {safe_err}. "
             "Engaging writeable local SQLite fallback."
         )
         fallback_path = Path(tempfile.gettempdir()) / "patient360_runtime.db"

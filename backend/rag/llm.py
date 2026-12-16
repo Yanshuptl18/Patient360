@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 
+from backend.audit.sanitizer import sanitize_text
 from backend.core.config import settings
 from backend.core.exceptions import ConfigurationError, LLMProviderUnavailableError
 
@@ -247,7 +248,8 @@ class GeminiLLMProvider(BaseLLMProvider):
             )
 
         start_time = time.perf_counter()
-        url = f"{self.base_url}/models/{self.model_name}:generateContent?key={self.api_key}"
+        url = f"{self.base_url}/models/{self.model_name}:generateContent"
+        headers = {"x-goog-api-key": self.api_key}
 
         payload: dict[str, Any] = {
             "contents": [{"parts": [{"text": prompt}]}],
@@ -266,7 +268,7 @@ class GeminiLLMProvider(BaseLLMProvider):
         for attempt in range(max_retries + 1):
             try:
                 with httpx.Client(timeout=self.timeout_seconds) as client:
-                    res = client.post(url, json=payload)
+                    res = client.post(url, json=payload, headers=headers)
 
                 if res.status_code == 200:
                     data = res.json()
@@ -334,7 +336,7 @@ class GeminiLLMProvider(BaseLLMProvider):
                     time.sleep(1.0)
                     continue
                 raise LLMProviderUnavailableError(
-                    f"Gemini connection failed: {exc}",
+                    f"Gemini connection failed: {sanitize_text(str(exc))}",
                     details={"provider": "gemini", "reason": "network_error"},
                 ) from exc
             except LLMProviderUnavailableError:
@@ -345,7 +347,7 @@ class GeminiLLMProvider(BaseLLMProvider):
                     break
 
         raise LLMProviderUnavailableError(
-            f"Gemini generation failed: {last_error}",
+            f"Gemini generation failed: {sanitize_text(str(last_error))}",
             details={"provider": "gemini", "reason": "generation_failure"},
         )
 
@@ -387,15 +389,15 @@ class GeminiLLMProvider(BaseLLMProvider):
             return False, 0, "Gemini API key is not configured."
         start = time.perf_counter()
         try:
-            url = f"{self.base_url}/models/{self.model_name}?key={self.api_key}"
+            url = f"{self.base_url}/models/{self.model_name}"
             with httpx.Client(timeout=8.0) as client:
-                res = client.get(url)
+                res = client.get(url, headers={"x-goog-api-key": self.api_key})
             latency_ms = max(1, int((time.perf_counter() - start) * 1000))
             if res.status_code == 200:
                 return True, latency_ms, f"Gemini ({self.model_name}) online"
-            return False, latency_ms, f"Gemini API returned HTTP {res.status_code}: {res.text[:100]}"
+            return False, latency_ms, f"Gemini API returned HTTP {res.status_code}: {sanitize_text(res.text[:100])}"
         except Exception as exc:
-            return False, 0, f"Gemini connection failed: {exc}"
+            return False, 0, f"Gemini connection failed: {sanitize_text(str(exc))}"
 
 
 class OllamaLLMProvider(BaseLLMProvider):
@@ -556,7 +558,7 @@ def get_llm_provider() -> BaseLLMProvider:
             if settings.GEMINI_API_KEY:
                 logger.info("Initializing GeminiLLMProvider with model '%s'", settings.GEMINI_MODEL)
                 _llm_provider = GeminiLLMProvider()
-            elif settings.ENVIRONMENT == "production" and not settings.ALLOW_MOCK_IN_PRODUCTION:
+            elif settings.ENVIRONMENT == "production":
                 raise ConfigurationError(
                     "GEMINI_API_KEY is not configured in production environment. Mock fallback is strictly prohibited."
                 )
@@ -571,7 +573,7 @@ def get_llm_provider() -> BaseLLMProvider:
             _llm_provider = OllamaLLMProvider()
 
         elif provider_name == "mock":
-            if settings.ENVIRONMENT == "production" and not settings.ALLOW_MOCK_IN_PRODUCTION:
+            if settings.ENVIRONMENT == "production":
                 raise ConfigurationError(
                     "MockLLMProvider is strictly prohibited when ENVIRONMENT=production."
                 )
@@ -579,7 +581,7 @@ def get_llm_provider() -> BaseLLMProvider:
             _llm_provider = MockLLMProvider()
 
         else:
-            if settings.ENVIRONMENT == "production" and not settings.ALLOW_MOCK_IN_PRODUCTION:
+            if settings.ENVIRONMENT == "production":
                 raise ConfigurationError(
                     f"Unsupported LLM provider '{provider_name}' in production environment."
                 )

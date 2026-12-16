@@ -1,6 +1,10 @@
-# Production values are intentionally not invented here. Configure the existing
-# PostgreSQL, Qdrant, approved frontend origin, LLM provider, and persistent disk
-# path in the Render dashboard before deploying this blueprint.
+# Single Render Web Service Blueprint for Patient360 (Free-Tier Compatible)
+#
+# Configure the external managed PostgreSQL, Qdrant Cloud cluster, approved
+# frontend origins, and GEMINI_API_KEY in the Render dashboard before deploying.
+# Free-tier storage uses ephemeral /tmp/patient360_documents; extracted clinical
+# text, chunks, and embeddings are persisted in PostgreSQL and Qdrant Cloud.
+
 services:
   - type: web
     name: patient360-backend
@@ -9,7 +13,7 @@ services:
     plan: free
     branch: main
     buildCommand: pip install -r requirements.txt
-    startCommand: exec uvicorn backend.main:app --host 0.0.0.0 --port $PORT --workers 1
+    startCommand: alembic upgrade head && exec uvicorn backend.main:app --host 0.0.0.0 --port $PORT --workers 1
     healthCheckPath: /api/v1/health/ready
     envVars:
       - key: ENVIRONMENT
@@ -28,19 +32,25 @@ services:
         value: patient360_chunks
       - key: CORS_ORIGINS
         sync: false
-      - key: LLM_PROVIDER
+      - key: CORS_ORIGIN_REGEX
         sync: false
+      - key: LLM_PROVIDER
+        value: gemini
       - key: GEMINI_API_KEY
         sync: false
-      - key: OPENAI_API_KEY
-        sync: false
-      - key: ANTHROPIC_API_KEY
-        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash-lite
       - key: ALLOW_MOCK_IN_PRODUCTION
         value: "false"
       - key: LLM_FALLBACK_TO_MOCK
         value: "false"
+      - key: HF_HUB_DISABLE_XET
+        value: "1"
+      - key: STORAGE_MODE
+        value: ephemeral
       - key: STORAGE_LOCAL_PATH
-        sync: false
+        value: /tmp/patient360_documents
+      - key: METRICS_AUTH_TOKEN
+        generateValue: true
       - key: SECRET_KEY
         generateValue: true

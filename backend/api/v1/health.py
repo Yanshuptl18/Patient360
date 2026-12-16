@@ -97,7 +97,7 @@ def check_storage_health() -> tuple[bool, int, str]:
     start = time.perf_counter()
     try:
         storage_dir = settings.storage_path
-        if settings.is_production:
+        if settings.is_production and settings.STORAGE_MODE == "persistent":
             persistent_root = Path("/var/data").resolve()
             if not storage_dir.is_relative_to(persistent_root) or storage_dir == persistent_root:
                 return False, 0, "Production document storage is not on the attached persistent disk"
@@ -107,7 +107,10 @@ def check_storage_health() -> tuple[bool, int, str]:
         test_file.write_text("probe")
         test_file.unlink()
         latency_ms = int((time.perf_counter() - start) * 1000)
-        return True, latency_ms, "Persistent document storage is writable" if settings.is_production else "Local storage is writable"
+        if settings.is_production:
+            mode_label = "Persistent" if settings.STORAGE_MODE == "persistent" else "Ephemeral"
+            return True, latency_ms, f"{mode_label} document storage is writable"
+        return True, latency_ms, "Local storage is writable"
     except Exception as exc:
         latency_ms = int((time.perf_counter() - start) * 1000)
         return False, latency_ms, f"Storage write check failed: {str(exc)[:80]}"
@@ -232,3 +235,21 @@ def get_health(response: Response) -> HealthResponse:
 def get_liveness() -> dict[str, str]:
     """Reports process liveness without probing external dependencies."""
     return {"status": "OK", "version": settings.VERSION}
+
+
+@router.get("/release")
+def get_release_info() -> dict[str, str | bool]:
+    """Safe release-identity endpoint exposing non-secret build metadata and active backends."""
+    from backend.ingestion.ocr import is_tesseract_available
+
+    db_backend = "sqlite" if settings.DATABASE_URL.lower().startswith("sqlite") else "postgresql"
+    return {
+        "version": settings.VERSION,
+        "environment": settings.ENVIRONMENT,
+        "git_commit_sha": settings.GIT_COMMIT_SHA or os.getenv("RENDER_GIT_COMMIT", "unknown"),
+        "database_backend": db_backend,
+        "storage_mode": settings.STORAGE_MODE,
+        "llm_provider": settings.LLM_PROVIDER,
+        "llm_model": settings.GEMINI_MODEL if settings.LLM_PROVIDER == "gemini" else settings.OLLAMA_MODEL,
+        "ocr_tesseract_available": is_tesseract_available(),
+    }

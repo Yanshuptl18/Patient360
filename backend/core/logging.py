@@ -4,11 +4,13 @@ import logging
 import re
 import sys
 
+from backend.audit.sanitizer import SECRET_PATTERNS
+
 
 class PHISanitizingFilter(logging.Filter):
     """
     Sanitizes log records to prevent accidental logging of sensitive medical text,
-    MRNs, SSNs, or prompt payloads.
+    MRNs, SSNs, database credentials, API keys, or prompt payloads.
     """
 
     # Patterns matching potential MRNs or clinical document snippets
@@ -19,9 +21,18 @@ class PHISanitizingFilter(logging.Filter):
     ]
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.msg, str):
-            for pattern in self.SENSITIVE_PATTERNS:
-                record.msg = pattern.sub("[REDACTED_SENSITIVE]", record.msg)
+        try:
+            rendered = record.getMessage() if record.args else str(record.msg)
+        except Exception:
+            rendered = str(record.msg)
+
+        for pattern, replacement in SECRET_PATTERNS:
+            rendered = pattern.sub(replacement, rendered)
+        for pattern in self.SENSITIVE_PATTERNS:
+            rendered = pattern.sub("[REDACTED_SENSITIVE]", rendered)
+
+        record.msg = rendered
+        record.args = ()
         return True
 
 
