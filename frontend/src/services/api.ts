@@ -29,8 +29,10 @@ import {
   AuditLogItem,
 } from '../types';
 
+const meta = import.meta as unknown as { env?: { VITE_API_URL?: string; MODE?: string } };
 const API_BASE_URL =
-  (import.meta as unknown as { env?: { VITE_API_URL?: string } }).env?.VITE_API_URL || '';
+  meta.env?.VITE_API_URL ||
+  (meta.env?.MODE === 'production' ? 'https://patient360-0uy1.onrender.com' : '');
 
 export class ApiError extends Error {
   statusCode: number;
