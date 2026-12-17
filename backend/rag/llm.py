@@ -235,8 +235,8 @@ class GeminiLLMProvider(BaseLLMProvider):
         timeout_seconds: float = 30.0,
     ) -> None:
         raw_key = api_key if api_key is not None else settings.GEMINI_API_KEY
-        self.api_key = raw_key.strip()
-        self.model_name = (model_name or settings.GEMINI_MODEL).strip()
+        self.api_key = raw_key.strip().strip('"').strip("'").strip()
+        self.model_name = (model_name or settings.GEMINI_MODEL).strip().strip('"').strip("'").strip()
         self.timeout_seconds = timeout_seconds
         self.base_url = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -311,16 +311,16 @@ class GeminiLLMProvider(BaseLLMProvider):
                     )
 
                 if res.status_code in (400, 401, 403):
-                    err_msg = res.json().get("error", {}).get("message", res.text)
+                    err_msg = self._extract_error_message(res)
                     raise LLMProviderUnavailableError(
-                        f"Gemini API authentication failed (HTTP {res.status_code}): {err_msg}",
+                        f"Gemini API authentication failed (HTTP {res.status_code}): {sanitize_text(err_msg)}",
                         details={"provider": "gemini", "status_code": res.status_code},
                     )
 
                 if res.status_code == 404:
-                    err_msg = res.json().get("error", {}).get("message", res.text)
+                    err_msg = self._extract_error_message(res)
                     raise LLMProviderUnavailableError(
-                        f"Gemini model '{self.model_name}' unavailable (HTTP 404): {err_msg}",
+                        f"Gemini model '{self.model_name}' unavailable (HTTP 404): {sanitize_text(err_msg)}",
                         details={"provider": "gemini", "status_code": 404},
                     )
 
@@ -389,6 +389,18 @@ class GeminiLLMProvider(BaseLLMProvider):
         system = "You are a clinical data extraction assistant. Return structured JSON only."
         return self.generate_structured(prompt, system, target_schema, temperature=0.0)
 
+    @staticmethod
+    def _extract_error_message(res: httpx.Response) -> str:
+        try:
+            payload = res.json()
+            if isinstance(payload, dict):
+                err = payload.get("error")
+                if isinstance(err, dict) and err.get("message"):
+                    return str(err["message"])
+        except Exception:
+            pass
+        return str(res.text or f"HTTP {res.status_code}")[:200]
+
     def check_health(self) -> tuple[bool, int, str]:
         if not self.api_key:
             return False, 0, "Gemini API key is not configured."
@@ -400,12 +412,8 @@ class GeminiLLMProvider(BaseLLMProvider):
             latency_ms = max(1, int((time.perf_counter() - start) * 1000))
             if res.status_code == 200:
                 return True, latency_ms, f"Gemini ({self.model_name}) online"
-            err_detail = res.text
-            try:
-                err_detail = res.json().get("error", {}).get("message", res.text)
-            except Exception:
-                pass
-            return False, latency_ms, f"Gemini API returned HTTP {res.status_code}: {sanitize_text(str(err_detail)[:140])}"
+            err_detail = self._extract_error_message(res)
+            return False, latency_ms, f"Gemini API returned HTTP {res.status_code}: {sanitize_text(err_detail[:140])}"
         except Exception as exc:
             return False, 0, f"Gemini connection failed: {sanitize_text(str(exc))}"
 

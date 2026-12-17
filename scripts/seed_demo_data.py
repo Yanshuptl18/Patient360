@@ -4,23 +4,30 @@ Seeds the 4 default RBAC personas, synthetic patient dossiers, sample clinical a
 longitudinal clinical event timelines with contradictions, and landmark biomedical research trials.
 """
 
+import argparse
 import hashlib
 import logging
 import sys
 from datetime import date
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 # Ensure project root is in sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pymupdf as fitz
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from backend.auth.service import get_user_by_email, seed_default_users
+from backend.auth.service import (
+    DEMO_PERSONAS,
+    ensure_demo_user_and_permissions,
+    get_user_by_email,
+    seed_default_users,
+)
 from backend.core.config import settings
-from backend.core.database import Base, SessionLocal, engine
+from backend.core.database import Base, SessionLocal, engine, normalize_database_url
 from backend.core.exceptions import Patient360Exception
 from backend.demo.restore import DEMO_DOCUMENTS, curated_pdf_bytes
 from backend.models.chunk import DocumentChunk
@@ -77,48 +84,145 @@ def create_sample_pdf(file_path: Path, title: str, pages_text: list[str]) -> tup
     return sha256, len(file_bytes)
 
 
-def seed_demo_data(override_session: Session | None = None) -> None:
+_LOCAL_DB_HOSTS = frozenset({"", "localhost", "127.0.0.1", "::1"})
+_REQUIRED_SEED_TABLES = frozenset(
+    {
+        "users",
+        "patients",
+        "user_patient_permissions",
+        "documents",
+        "document_chunks",
+        "clinical_events",
+        "research_studies",
+    }
+)
+
+
+def _sanitized_db_target(raw_url: str) -> tuple[str, bool]:
+    """Returns (sanitized_target_label, is_local_database) without leaking credentials."""
+    normalized = normalize_database_url(raw_url)
+    parsed = urlsplit(normalized)
+    if parsed.scheme.startswith("sqlite"):
+        return f"sqlite://{parsed.path or '/:memory:'}", True
+    host = (parsed.hostname or "").lower()
+    is_local = host in _LOCAL_DB_HOSTS
+    port_suffix = f":{parsed.port}" if parsed.port else ""
+    db_name = parsed.path or "/<unknown>"
+    return f"{parsed.scheme}://{host}{port_suffix}{db_name}", is_local
+
+
+def seed_demo_data(
+    override_session: Session | None = None,
+    *,
+    allow_production_demo: bool = False,
+    allow_remote: bool = False,
+    dry_run: bool = False,
+    skip_vectors: bool = False,
+) -> dict[str, Any]:
     """Populates the database and vector store with complete synthetic demonstration cohorts."""
     if settings.ENVIRONMENT == "production":
-        raise RuntimeError("Synthetic demo data seeding is strictly prohibited in production environments.")
+        if not allow_production_demo:
+            raise RuntimeError("Synthetic demo data seeding is strictly prohibited in production environments.")
+        if not settings.DEMO_ACCOUNTS_ENABLED:
+            raise RuntimeError("Production demo seeding requires DEMO_ACCOUNTS_ENABLED=true.")
 
     active_engine = engine
     active_session_factory = SessionLocal
+    db_target_label = "override-session"
 
     if override_session is not None:
         db = override_session
         should_close = False
     else:
-        # Verify connectivity or fall back to local SQLite
+        db_target_label, is_local_db = _sanitized_db_target(settings.DATABASE_URL)
+        if not is_local_db and not allow_remote:
+            raise RuntimeError(
+                f"Refusing to seed remote database target '{db_target_label}' without allow_remote=True (--confirm-remote)."
+            )
+        # Verify connectivity; never fall back silently to SQLite in production or when dev fallbacks are disabled.
         try:
             with active_engine.connect() as conn:
                 conn.execute(text("SELECT 1"))
         except Exception as exc:
+            if settings.is_production or not settings.ALLOW_DEV_FALLBACKS or not is_local_db:
+                raise RuntimeError(
+                    f"Database connection to '{db_target_label}' failed; refusing silent SQLite fallback."
+                ) from exc
             logger.warning(
                 "Primary database connection failed (%s). Falling back to SQLite database at './patient360_dev.db'.",
-                exc,
+                type(exc).__name__,
             )
             active_engine = create_engine(
                 "sqlite:///./patient360_dev.db",
                 connect_args={"check_same_thread": False},
             )
             active_session_factory = sessionmaker(autocommit=False, autoflush=False, bind=active_engine)
+            db_target_label = "sqlite:///./patient360_dev.db"
 
-        logger.info("Initializing database schema...")
-        Base.metadata.create_all(bind=active_engine)
+        if active_engine.dialect.name == "sqlite":
+            logger.info("Initializing local SQLite schema...")
+            Base.metadata.create_all(bind=active_engine)
+        else:
+            existing_tables = set(inspect(active_engine).get_table_names())
+            missing_tables = sorted(_REQUIRED_SEED_TABLES - existing_tables)
+            if missing_tables:
+                raise RuntimeError(
+                    f"Target PostgreSQL database '{db_target_label}' is missing Alembic tables {missing_tables}; "
+                    "run 'alembic upgrade head' before seeding."
+                )
+
+        logger.info("Validated target database '%s' and collection '%s'.", db_target_label, settings.WEAVIATE_COLLECTION_NAME)
         db = active_session_factory()
         should_close = True
 
+    summary: dict[str, Any] = {
+        "database_target": db_target_label,
+        "weaviate_collection": settings.WEAVIATE_COLLECTION_NAME,
+        "dry_run": dry_run,
+        "patients_created": 0,
+        "documents_created": 0,
+        "vectors_indexed": 0,
+        "events_created": 0,
+        "studies_created": 0,
+    }
+
     try:
+        if dry_run:
+            target_mrns = {"SYNTH-10001", "SYNTH-10002", "SYNTH-10003", "SYNTH-10004"}
+            existing_mrns = {
+                row[0]
+                for row in db.query(Patient.mrn_synthetic)
+                .filter(Patient.mrn_synthetic.in_(target_mrns))
+                .all()
+            }
+            summary["patients_created"] = len(target_mrns - existing_mrns)
+            existing_doc_titles = {
+                row[0]
+                for row in db.query(Document.title)
+                .filter(Document.is_deleted.is_(False))
+                .all()
+            }
+            demo_titles = {entry.title for entry in DEMO_DOCUMENTS}
+            summary["documents_created"] = len(demo_titles - existing_doc_titles)
+            existing_study_pmids = {row[0] for row in db.query(ResearchStudy.pmid).all()}
+            summary["studies_created"] = len({"29151359", "32865377", "32970396"} - existing_study_pmids)
+            logger.info("Dry run complete (read-only preview; zero database/vector/file writes): %s", summary)
+            return summary
+
         # 1. Seed Personas
         logger.info("1. Seeding default RBAC personas...")
-        seed_default_users(db)
+        if not settings.is_production and settings.DEMO_MODE:
+            seed_default_users(db)
+        else:
+            for role_key in DEMO_PERSONAS:
+                ensure_demo_user_and_permissions(db, role_key)
+
         admin = get_user_by_email(db, "admin@patient360.org")
         reviewer = get_user_by_email(db, "reviewer@patient360.org")
         researcher = get_user_by_email(db, "researcher@patient360.org")
 
-        if not admin or not reviewer or not researcher:
-            raise RuntimeError("Failed to retrieve seeded demo personas.")
+        if not admin:
+            raise RuntimeError("Failed to retrieve seeded administrator persona.")
 
         # 2. Seed Patients
         logger.info("2. Seeding synthetic patient cohort...")
@@ -165,6 +269,7 @@ def seed_demo_data(override_session: Session | None = None) -> None:
                 db.add(p)
                 db.flush()
                 patients_map[p.mrn_synthetic] = p
+                summary["patients_created"] += 1
             else:
                 patients_map[str(p_data["mrn_synthetic"])] = existing
 
@@ -172,6 +277,7 @@ def seed_demo_data(override_session: Session | None = None) -> None:
         logger.info("3. Configuring user-patient RBAC mappings...")
         doctor = get_user_by_email(db, "doctor@patient360.org")
         nurse = get_user_by_email(db, "nurse@patient360.org")
+        hospital_admin = get_user_by_email(db, "hospital_admin@patient360.org")
         patient_user = get_user_by_email(db, "patient@patient360.org")
 
         for p in patients_map.values():
@@ -179,13 +285,16 @@ def seed_demo_data(override_session: Session | None = None) -> None:
             if not db.query(UserPatientPermission).filter_by(user_id=admin.id, patient_id=p.id).first():
                 db.add(UserPatientPermission(user_id=admin.id, patient_id=p.id, permission_level="admin"))
 
+            if hospital_admin and not db.query(UserPatientPermission).filter_by(user_id=hospital_admin.id, patient_id=p.id).first():
+                db.add(UserPatientPermission(user_id=hospital_admin.id, patient_id=p.id, permission_level="admin"))
+
             # Reviewer gets read/write access to patients 1, 2, and 3
-            if p.mrn_synthetic in ("SYNTH-10001", "SYNTH-10002", "SYNTH-10003"):
+            if reviewer and p.mrn_synthetic in ("SYNTH-10001", "SYNTH-10002", "SYNTH-10003"):
                 if not db.query(UserPatientPermission).filter_by(user_id=reviewer.id, patient_id=p.id).first():
                     db.add(UserPatientPermission(user_id=reviewer.id, patient_id=p.id, permission_level="write"))
 
             # Researcher gets access to Marcus Thorne (Oncology) and Clara Oswald (Metabolic/Renal)
-            if p.mrn_synthetic in ("SYNTH-10002", "SYNTH-10003"):
+            if researcher and p.mrn_synthetic in ("SYNTH-10002", "SYNTH-10003"):
                 if not db.query(UserPatientPermission).filter_by(user_id=researcher.id, patient_id=p.id).first():
                     db.add(UserPatientPermission(user_id=researcher.id, patient_id=p.id, permission_level="read"))
 
@@ -208,12 +317,19 @@ def seed_demo_data(override_session: Session | None = None) -> None:
         logger.info("4. Generating real clinical PDF files and indexing vectors...")
         storage_dir = settings.storage_path
         storage_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            v_store = get_weaviate_vector_store()
-        except Patient360Exception:
-            # Testing mode: Weaviate requires an injected client; skip vector indexing
+        if skip_vectors or dry_run:
             v_store = None
-        get_embedding_provider()
+        else:
+            try:
+                v_store = get_weaviate_vector_store()
+                if v_store.collection_name != settings.WEAVIATE_COLLECTION_NAME:
+                    raise RuntimeError(
+                        f"Weaviate collection mismatch: expected '{settings.WEAVIATE_COLLECTION_NAME}', got '{v_store.collection_name}'."
+                    )
+            except Patient360Exception:
+                # Testing mode: Weaviate requires an injected client; skip vector indexing
+                v_store = None
+            get_embedding_provider()
 
         docs_spec: list[dict[str, Any]] = [
             # Eleanor Vance
@@ -439,6 +555,7 @@ def seed_demo_data(override_session: Session | None = None) -> None:
                 .filter(
                     Document.title == spec["title"],
                     Document.patient_id == spec["patient_id"],
+                    Document.is_deleted.is_(False),
                 )
                 .first()
             )
@@ -461,10 +578,11 @@ def seed_demo_data(override_session: Session | None = None) -> None:
                     doc_file.unlink(missing_ok=True)
 
                 relative_path = f"{sha256[:2]}/{sha256}.pdf"
-                target_file = storage_dir / relative_path
-                target_file.parent.mkdir(parents=True, exist_ok=True)
-                if not target_file.exists():
-                    target_file.write_bytes(pdf_bytes)
+                if not dry_run:
+                    target_file = storage_dir / relative_path
+                    target_file.parent.mkdir(parents=True, exist_ok=True)
+                    if not target_file.exists():
+                        target_file.write_bytes(pdf_bytes)
 
                 db_doc = Document(
                     patient_id=spec["patient_id"],
@@ -478,40 +596,51 @@ def seed_demo_data(override_session: Session | None = None) -> None:
                 )
                 db.add(db_doc)
                 db.flush()
-                created_docs_map[spec["filename"]] = db_doc
+                summary["documents_created"] += 1
+                active_doc = db_doc
+            else:
+                active_doc = existing_doc
 
-                # Create Chunks
-                chunks_to_upsert: list[DocumentChunk] = []
+            created_docs_map[spec["filename"]] = active_doc
+
+            existing_chunks = (
+                db.query(DocumentChunk)
+                .filter(DocumentChunk.document_id == active_doc.id)
+                .order_by(DocumentChunk.chunk_index.asc())
+                .all()
+            )
+            if existing_chunks:
+                chunks_to_upsert = existing_chunks
+            else:
+                chunks_to_upsert = []
                 for p_num, p_text in enumerate(spec["pages"], start=1):
                     chunk = DocumentChunk(
-                        document_id=db_doc.id,
+                        document_id=active_doc.id,
                         chunk_index=p_num - 1,
                         page_number=p_num,
-                        content=f"[Document: {db_doc.title}] [Page {p_num}]\n{p_text}",
+                        content=f"[Document: {active_doc.title}] [Page {p_num}]\n{p_text}",
                         raw_content=p_text,
                         token_count=len(p_text.split()),
                         metadata_json={
                             "patient_id": spec["patient_id"],
-                            "doc_title": db_doc.title,
-                            "doc_type": db_doc.doc_type,
-                            "doc_date": db_doc.doc_date.isoformat() if db_doc.doc_date else None,
+                            "doc_title": active_doc.title,
+                            "doc_type": active_doc.doc_type,
+                            "doc_date": active_doc.doc_date.isoformat() if active_doc.doc_date else None,
                         },
                     )
                     db.add(chunk)
                     db.flush()
                     chunks_to_upsert.append(chunk)
 
-                # Index in vector store
-                if v_store is None:
-                    logger.info("Vector store not configured; skipping indexing for '%s'", spec["title"])
-                else:
+            # Index only patient-scoped chunks in Weaviate (Weaviate requires patient_id attribution)
+            if spec["patient_id"] is not None:
+                if v_store is not None and not dry_run:
                     try:
-                        v_store.upsert_chunks(chunks_to_upsert)
-                        logger.info("Indexed %d chunks for '%s'", len(chunks_to_upsert), spec["title"])
+                        count = v_store.upsert_chunks(chunks_to_upsert)
+                        summary["vectors_indexed"] += count
+                        logger.info("Indexed %d chunks for '%s'", count, spec["title"])
                     except Exception as exc:
-                        logger.warning("Vector indexing skipped/failed for '%s': %s", spec["title"], exc)
-            else:
-                created_docs_map[spec["filename"]] = existing_doc
+                        logger.warning("Vector indexing skipped/failed for '%s': %s", spec["title"], type(exc).__name__)
 
         db.commit()
 
@@ -621,6 +750,7 @@ def seed_demo_data(override_session: Session | None = None) -> None:
             )
             if not existing_event:
                 db.add(ClinicalEvent(**ev))
+                summary["events_created"] += 1
 
         db.commit()
 
@@ -680,6 +810,7 @@ def seed_demo_data(override_session: Session | None = None) -> None:
             if not existing_study:
                 study_fields = {k: v for k, v in s_spec.items() if k != "filename"}
                 db.add(ResearchStudy(document_id=assigned_doc.id, **study_fields))
+                summary["studies_created"] += 1
 
         db.commit()
         logger.info("Successfully seeded all synthetic demonstration cohorts!")
@@ -693,11 +824,43 @@ def seed_demo_data(override_session: Session | None = None) -> None:
         print("  [+] Clinical Events: 7 dated longitudinal events with active contradictions")
         print("  [+] Research Trials: 3 landmark oncology and cardiology RCTs")
         print("=" * 60 + "\n")
+        return summary
 
     finally:
         if should_close:
             db.close()
 
 
+def _parse_cli_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Safe idempotent synthetic demo seeder for Patient360.")
+    parser.add_argument(
+        "--confirm-remote",
+        action="store_true",
+        help="Required when seeding a non-local database URL (e.g., Neon PostgreSQL).",
+    )
+    parser.add_argument(
+        "--confirm-production-demo",
+        action="store_true",
+        help="Required when seeding a production-configured demo (requires DEMO_ACCOUNTS_ENABLED=true).",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Validate target database/collection and preview counts without committing writes.",
+    )
+    parser.add_argument(
+        "--skip-vectors",
+        action="store_true",
+        help="Seed SQL records and PDFs only, skipping Weaviate vector indexing.",
+    )
+    return parser.parse_args(argv)
+
+
 if __name__ == "__main__":
-    seed_demo_data()
+    cli_args = _parse_cli_args()
+    seed_demo_data(
+        allow_production_demo=cli_args.confirm_production_demo,
+        allow_remote=cli_args.confirm_remote,
+        dry_run=cli_args.dry_run,
+        skip_vectors=cli_args.skip_vectors,
+    )

@@ -168,3 +168,33 @@ def test_get_llm_provider_fallback() -> None:
         provider = get_llm_provider()
         assert isinstance(provider, MockLLMProvider)
     reset_llm_provider()
+
+
+def test_gemini_provider_trims_quotes_and_handles_non_json_error_responses() -> None:
+    """GeminiLLMProvider strips surrounding quotes and safely handles 401/404 non-JSON bodies."""
+    from backend.core.exceptions import LLMProviderUnavailableError
+
+    provider = GeminiLLMProvider(
+        api_key='  "AIzaSyMockQuotedKey12345"  ',
+        model_name=" 'gemini-2.5-flash-lite' ",
+    )
+    assert provider.api_key == "AIzaSyMockQuotedKey12345"
+    assert provider.model_name == "gemini-2.5-flash-lite"
+
+    html_403 = MagicMock(spec=httpx.Response)
+    html_403.status_code = 403
+    html_403.text = "<html>Gateway forbidden</html>"
+    html_403.json.side_effect = ValueError("not json")
+
+    with patch("httpx.Client.post", return_value=html_403):
+        with pytest.raises(LLMProviderUnavailableError, match="HTTP 403"):
+            provider.generate_answer("Check clinical record", "System")
+
+    not_found_404 = MagicMock(spec=httpx.Response)
+    not_found_404.status_code = 404
+    not_found_404.text = "Not Found"
+    not_found_404.json.side_effect = ValueError("not json")
+
+    with patch("httpx.Client.post", return_value=not_found_404):
+        with pytest.raises(LLMProviderUnavailableError, match="HTTP 404"):
+            provider.generate_answer("Check clinical record", "System")

@@ -1,5 +1,6 @@
 """Unit test for demonstration data seeder idempotency and integrity."""
 
+import pytest
 from sqlalchemy.orm import Session
 
 from backend.models.document import Document
@@ -56,3 +57,78 @@ def test_seed_demo_data_idempotent(db: Session) -> None:
     assert len(db.query(Document).all()) == len(docs)
     assert len(db.query(ClinicalEvent).all()) == len(events)
     assert len(db.query(ResearchStudy).all()) == len(studies)
+
+
+def test_seed_demo_data_dry_run_performs_zero_writes() -> None:
+    """Dry-run mode previews pending counts on an empty DB without mutating tables."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from backend.core.config import settings
+    from backend.core.database import Base
+    from scripts.seed_demo_data import _sanitized_db_target
+
+    mem_engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=mem_engine)
+    MemSession = sessionmaker(bind=mem_engine)
+    with MemSession() as mem_db:
+        summary = seed_demo_data(override_session=mem_db, dry_run=True)
+        assert summary["dry_run"] is True
+        assert summary["patients_created"] == 4
+        assert summary["documents_created"] == 10
+        assert summary["studies_created"] == 3
+        assert mem_db.query(Patient).count() == 0
+        assert mem_db.query(Document).count() == 0
+        assert mem_db.query(User).count() == 0
+    mem_engine.dispose()
+
+    label, is_local = _sanitized_db_target(
+        "postgresql+psycopg2://user:SuperSecretPass@ep-falling-meadow.neon.tech/neondb?sslmode=require"
+    )
+    assert is_local is False
+    assert "SuperSecretPass" not in label
+    assert "ep-falling-meadow.neon.tech" in label
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(
+            settings,
+            "DATABASE_URL",
+            "postgresql+psycopg2://user:SuperSecretPass@ep-falling-meadow.neon.tech/neondb?sslmode=require",
+        )
+        mp.setattr(settings, "ENVIRONMENT", "development")
+        with pytest.raises(RuntimeError, match="Refusing to seed remote database target"):
+            seed_demo_data()
+
+
+def test_seed_demo_data_resyncs_vectors_for_existing_docs_and_skips_research_chunks() -> None:
+    """Re-running seeder indexes existing patient documents into Weaviate and never passes patient_id=None chunks."""
+    from unittest.mock import MagicMock, patch
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from backend.core.config import settings
+    from backend.core.database import Base
+
+    mem_engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=mem_engine)
+    MemSession = sessionmaker(bind=mem_engine)
+    with MemSession() as mem_db:
+        # First run without Weaviate (seed SQL only)
+        seed_demo_data(override_session=mem_db, skip_vectors=True)
+        assert mem_db.query(Document).count() == 10
+
+        mock_store = MagicMock()
+        mock_store.collection_name = settings.WEAVIATE_COLLECTION_NAME
+        mock_store.upsert_chunks.side_effect = lambda chunks: len(chunks)
+
+        with patch("scripts.seed_demo_data.get_weaviate_vector_store", return_value=mock_store):
+            summary = seed_demo_data(override_session=mem_db)
+
+        assert summary["documents_created"] == 0
+        assert summary["vectors_indexed"] == 7
+        assert mock_store.upsert_chunks.call_count == 7
+        for call in mock_store.upsert_chunks.call_args_list:
+            for chunk in call.args[0]:
+                assert chunk.metadata_json.get("patient_id") is not None
+    mem_engine.dispose()
