@@ -1,12 +1,16 @@
-"""Vector embeddings and Qdrant store package."""
+"""Vector embeddings and Weaviate store package."""
 
 from backend.vector.embeddings import FastEmbedProvider, get_embedding_provider
-from backend.vector.store import QdrantVectorStore, VectorSearchResult, get_vector_store
+from backend.vector.weaviate_store import (
+    VectorSearchResult,
+    WeaviateVectorStore,
+    get_weaviate_vector_store,
+)
 
 __all__ = [
     "FastEmbedProvider",
     "get_embedding_provider",
-    "QdrantVectorStore",
+    "WeaviateVectorStore",
     "VectorSearchResult",
-    "get_vector_store",
+    "get_weaviate_vector_store",
 ]

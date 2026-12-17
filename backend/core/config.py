@@ -58,13 +58,13 @@ class Settings(BaseSettings):
     POSTGRES_DB: str = "patient360_db"
     DATABASE_URL: str = "postgresql+psycopg2://patient360_user:patient360_local_password@localhost:5432/patient360_db"
 
-    # Qdrant Vector Database
-    QDRANT_HOST: str = "localhost"
-    QDRANT_PORT: int = 6333
-    QDRANT_GRPC_PORT: int = 6334
-    QDRANT_COLLECTION_NAME: str = "patient360_chunks"
-    QDRANT_URL: str = ""
-    QDRANT_API_KEY: str = ""
+    # Weaviate Vector Database (sole vector backend)
+    WEAVIATE_HOST: str = "localhost"
+    WEAVIATE_PORT: int = 8080
+    WEAVIATE_GRPC_PORT: int = 50051
+    WEAVIATE_COLLECTION_NAME: str = "Patient360Chunks"
+    WEAVIATE_URL: str = ""
+    WEAVIATE_API_KEY: str = ""
 
     # Embedding Configuration (FastEmbed CPU-optimized)
     EMBEDDING_MODEL_NAME: str = "BAAI/bge-small-en-v1.5"
@@ -146,8 +146,8 @@ class Settings(BaseSettings):
                     "DATABASE_URL must include sslmode=require in production mode. "
                     "Managed PostgreSQL providers (e.g. Neon) require TLS for all connections."
                 )
-            if not self.QDRANT_URL or not self.QDRANT_API_KEY:
-                raise ValueError("QDRANT_URL and QDRANT_API_KEY must be configured in production.")
+            if not self.WEAVIATE_URL or not self.WEAVIATE_API_KEY:
+                raise ValueError("WEAVIATE_URL and WEAVIATE_API_KEY must be configured in production.")
             if not self.CORS_ORIGINS:
                 raise ValueError("CORS_ORIGINS must contain the approved production frontend origins.")
             for origin in self.CORS_ORIGINS:
