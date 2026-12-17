@@ -1,6 +1,8 @@
 # Environment variables
 .env
 .env.local
+.env.*
+!.env.example
 *.env
 *.db
 *.sqlite
@@ -35,11 +37,17 @@ env/
 # Testing & Coverage
 .pytest_cache/
 .coverage
+coverage.xml
 htmlcov/
 .mypy_cache/
 .ruff_cache/
 test-results/
 frontend/test-results/
+playwright-report/
+frontend/playwright-report/
+blob-report/
+frontend/blob-report/
+.playwright-mcp/
 
 # Storage & Uploads (Local Document Storage)
 storage/
@@ -70,6 +78,13 @@ ehthumbs.db
 Desktop.ini
 .DS_Store
 
+# Logs
+*.log
+
+# Local Model Caches
+fastembed_cache/
+.cache/huggingface/
+
 # Docker volumes & data
 postgres_data/
-qdrant_data/
+weaviate_data/
