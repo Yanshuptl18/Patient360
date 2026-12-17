@@ -84,12 +84,12 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: str = ""
 
     # Document Storage Configuration
-    STORAGE_MODE: Literal["persistent", "ephemeral"] = "persistent"
-    STORAGE_LOCAL_PATH: str = "./storage/documents"
+    STORAGE_MODE: Literal["persistent", "ephemeral"] = "ephemeral"
+    STORAGE_LOCAL_PATH: str = "/tmp/patient360_documents"
     # Ephemeral storage is never durable. A zero-cost demo may explicitly acknowledge that
     # (Render Free has no persistent disk) so readiness stays honest but does not fail the
     # service; curated demo documents are restored from the repository at startup.
-    EPHEMERAL_STORAGE_ACKNOWLEDGED: bool = False
+    EPHEMERAL_STORAGE_ACKNOWLEDGED: bool = True
     MAX_UPLOAD_SIZE_MB: int = 25
     MAX_CONTEXT_TOKENS: int = 2000
 
@@ -190,6 +190,10 @@ class Settings(BaseSettings):
                     or ".." in storage_parts
                 ):
                     raise ValueError("Ephemeral production STORAGE_LOCAL_PATH must be a safe non-root absolute directory.")
+                if not self.EPHEMERAL_STORAGE_ACKNOWLEDGED:
+                    raise ValueError(
+                        "STORAGE_MODE=ephemeral requires EPHEMERAL_STORAGE_ACKNOWLEDGED=True."
+                    )
 
             if self.LLM_PROVIDER == "mock":
                 raise ValueError("Mock LLM provider is strictly prohibited in production mode.")
