@@ -189,3 +189,26 @@ def test_production_storage_unknown_mode_rejected() -> None:
             LLM_PROVIDER="gemini",
             GEMINI_API_KEY="valid_mock_api_key_for_testing",
         )
+
+
+@pytest.mark.parametrize(
+    ("raw_value", "expected"),
+    [
+        ("https://patient360-omega.vercel.app", ["https://patient360-omega.vercel.app"]),
+        (
+            "https://patient360-omega.vercel.app, https://staging.patient360.example",
+            ["https://patient360-omega.vercel.app", "https://staging.patient360.example"],
+        ),
+        (
+            '["https://patient360-omega.vercel.app"]',
+            ["https://patient360-omega.vercel.app"],
+        ),
+    ],
+)
+def test_cors_origins_env_parses_plain_csv_and_json(
+    monkeypatch: pytest.MonkeyPatch, raw_value: str, expected: list[str]
+) -> None:
+    """Render dashboard plain/CSV/JSON CORS_ORIGINS values must all parse without SettingsError."""
+    monkeypatch.setenv("CORS_ORIGINS", raw_value)
+    s = Settings(_env_file=None)
+    assert s.CORS_ORIGINS == expected
