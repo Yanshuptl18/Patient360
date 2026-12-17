@@ -233,15 +233,22 @@ def resync_demo_vectors(
     Returns the number of chunks upserted. Failures are logged and reported as 0 so
     startup is never blocked by the vector store.
     """
-    documents = _demo_documents(db)
+    documents = [doc for doc in _demo_documents(db) if doc.patient_id]
     if not documents:
         return 0
     document_ids = [document.id for document in documents]
-    chunks = (
+    raw_chunks = (
         db.query(DocumentChunk)
         .filter(DocumentChunk.document_id.in_(document_ids))
         .all()
     )
+    # Weaviate requires patient_id on every stored vector chunk; skip chunks without attribution
+    # so shared non-patient research assets never abort patient vector synchronization.
+    chunks = [
+        chunk
+        for chunk in raw_chunks
+        if str((chunk.metadata_json or {}).get("patient_id") or "").strip()
+    ]
     if not chunks:
         return 0
 

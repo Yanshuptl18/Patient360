@@ -234,8 +234,9 @@ class GeminiLLMProvider(BaseLLMProvider):
         model_name: str | None = None,
         timeout_seconds: float = 30.0,
     ) -> None:
-        self.api_key = api_key if api_key is not None else settings.GEMINI_API_KEY
-        self.model_name = model_name or settings.GEMINI_MODEL
+        raw_key = api_key if api_key is not None else settings.GEMINI_API_KEY
+        self.api_key = raw_key.strip()
+        self.model_name = (model_name or settings.GEMINI_MODEL).strip()
         self.timeout_seconds = timeout_seconds
         self.base_url = "https://generativelanguage.googleapis.com/v1beta"
 
@@ -399,7 +400,12 @@ class GeminiLLMProvider(BaseLLMProvider):
             latency_ms = max(1, int((time.perf_counter() - start) * 1000))
             if res.status_code == 200:
                 return True, latency_ms, f"Gemini ({self.model_name}) online"
-            return False, latency_ms, f"Gemini API returned HTTP {res.status_code}: {sanitize_text(res.text[:100])}"
+            err_detail = res.text
+            try:
+                err_detail = res.json().get("error", {}).get("message", res.text)
+            except Exception:
+                pass
+            return False, latency_ms, f"Gemini API returned HTTP {res.status_code}: {sanitize_text(str(err_detail)[:140])}"
         except Exception as exc:
             return False, 0, f"Gemini connection failed: {sanitize_text(str(exc))}"
 

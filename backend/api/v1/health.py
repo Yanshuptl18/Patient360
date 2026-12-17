@@ -56,6 +56,8 @@ def check_weaviate_health() -> tuple[bool, int, str]:
         store = get_weaviate_vector_store()
         stats = store.get_collection_stats()
         latency_ms = max(1, int((time.perf_counter() - start) * 1000))
+        if stats.get("status") != "UP":
+            return False, latency_ms, "Weaviate vector engine is unavailable"
         return True, latency_ms, f"Weaviate vector engine ready ({stats.get('vectors_count', 0)} vectors)"
     except Exception as exc:
         latency_ms = max(1, int((time.perf_counter() - start) * 1000))

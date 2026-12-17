@@ -199,6 +199,54 @@ def test_vector_resync_only_when_empty_or_forced(db: Session, monkeypatch) -> No
     assert demo_restore.resync_demo_vectors(db, forced_store, force=True) == 2
 
 
+def test_vector_resync_skips_non_patient_research_documents(db: Session, monkeypatch) -> None:
+    """Shared research documents without patient_id must not abort patient vector resync."""
+    patient_entry = demo_restore.DemoDocument(
+        filename="eleanor_echo_2023.pdf",
+        title="Patient Echo Report",
+        patient_mrn=f"SYNTH-RESYNC-{uuid.uuid4().hex[:8]}",
+        doc_type="lab_report",
+    )
+    research_entry = demo_restore.DemoDocument(
+        filename="flaura_trial_nejm_2018.pdf",
+        title="FLAURA Research Trial",
+        patient_mrn=None,
+        doc_type="research_paper",
+    )
+    monkeypatch.setattr(demo_restore, "DEMO_DOCUMENTS", (patient_entry, research_entry))
+
+    p_doc = _make_document(db, patient_entry)
+    r_doc = _make_document(db, research_entry)
+    db.add(
+        DocumentChunk(
+            document_id=p_doc.id,
+            chunk_index=0,
+            page_number=1,
+            content="Patient clinical evidence",
+            raw_content="Patient clinical evidence",
+            token_count=3,
+            metadata_json={"patient_id": p_doc.patient_id},
+        )
+    )
+    db.add(
+        DocumentChunk(
+            document_id=r_doc.id,
+            chunk_index=0,
+            page_number=1,
+            content="Shared trial evidence without patient_id",
+            raw_content="Shared trial evidence without patient_id",
+            token_count=5,
+            metadata_json={},
+        )
+    )
+    db.commit()
+
+    store = _FakeVectorStore(0)
+    assert demo_restore.resync_demo_vectors(db, store) == 1
+    assert len(store.upserted) == 1
+    assert store.upserted[0].document_id == p_doc.id
+
+
 def test_acknowledged_ephemeral_storage_is_reported_honestly(monkeypatch) -> None:
     monkeypatch.setattr(health_module.settings, "ENVIRONMENT", "production")
     monkeypatch.setattr(health_module.settings, "STORAGE_MODE", "ephemeral")

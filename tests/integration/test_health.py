@@ -71,3 +71,40 @@ def test_readiness_alias_returns_503_when_dependencies_are_down(client: TestClie
         response = client.get("/api/v1/health/ready")
     assert response.status_code == 503
     assert response.json()["status"] == "UNHEALTHY"
+
+
+def test_check_weaviate_health_fails_when_stats_status_down(monkeypatch) -> None:
+    """Non-production Weaviate health probe must return False when collection status is DOWN."""
+    import backend.api.v1.health as health_mod
+
+    class _DownStore:
+        def get_collection_stats(self) -> dict[str, str]:
+            return {"status": "DOWN"}
+
+    monkeypatch.setattr(health_mod.settings, "ENVIRONMENT", "development")
+    with patch("backend.vector.weaviate_store.get_weaviate_vector_store", return_value=_DownStore()):
+        ok, _, msg = health_mod.check_weaviate_health()
+    assert ok is False
+    assert "unavailable" in msg.lower()
+
+
+def test_gemini_provider_strips_key_whitespace_and_formats_health_error() -> None:
+    """GeminiLLMProvider trims accidental key whitespace and formats JSON error responses cleanly."""
+    from types import SimpleNamespace
+
+    from backend.rag.llm import GeminiLLMProvider
+
+    provider = GeminiLLMProvider(api_key="  test-key-value  ", model_name=" gemini-2.5-flash-lite ")
+    assert provider.api_key == "test-key-value"
+    assert provider.model_name == "gemini-2.5-flash-lite"
+
+    mock_response = SimpleNamespace(
+        status_code=401,
+        text='{"error": {"message": "API key not valid."}}',
+        json=lambda: {"error": {"message": "API key not valid."}},
+    )
+    with patch("backend.rag.llm.httpx.Client") as client_cls:
+        client_cls.return_value.__enter__.return_value.get.return_value = mock_response
+        ok, _, message = provider.check_health()
+    assert ok is False
+    assert "HTTP 401: API key not valid." in message
