@@ -160,7 +160,7 @@ describe('Five Role-Based Workspaces End-to-End Rendering', () => {
       expect(screen.getAllByText('Eleanor Vance').length).toBeGreaterThan(0);
     });
 
-    expect(screen.getByText('Record ID: SYNTH-10001')).toBeDefined();
+    expect(await screen.findByText('Record ID: SYNTH-10001')).toBeDefined();
     expect(screen.getByText('Type 2 Diabetes Mellitus')).toBeDefined();
   });
 

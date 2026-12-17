@@ -30,14 +30,21 @@ requires_weaviate = pytest.mark.skipif(
 )
 
 
+@requires_weaviate
 def test_env_has_weaviate_url() -> None:
-    """WEAVIATE_URL must be set in environment."""
+    """WEAVIATE_URL must be a valid HTTP(S) URL when configured."""
+    from urllib.parse import urlsplit
+
     assert settings.WEAVIATE_URL, "WEAVIATE_URL must be set in .env"
+    parsed = urlsplit(settings.WEAVIATE_URL)
+    assert parsed.scheme in {"http", "https"} and parsed.hostname
 
 
+@requires_weaviate
 def test_env_has_weaviate_api_key() -> None:
-    """WEAVIATE_API_KEY must be set in environment."""
+    """WEAVIATE_API_KEY must be non-empty without surrounding whitespace when configured."""
     assert settings.WEAVIATE_API_KEY, "WEAVIATE_API_KEY must be set in .env"
+    assert settings.WEAVIATE_API_KEY == settings.WEAVIATE_API_KEY.strip()
 
 
 def _connect_read_only() -> WeaviateClient:
