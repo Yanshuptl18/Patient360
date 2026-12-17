@@ -157,7 +157,7 @@ Patient360 provides tailored workspaces for five distinct healthcare user types:
 +================================================+ +==========================================+
 |         5. DATA PERSISTENCE TIER               | |     6. FOUNDATION MODEL GATEWAY          |
 |  * Relational Database (PostgreSQL / SQLite):  | |  * Hosted Google Gemini API:             |
-|    Patients, Documents, Events, Audit Logs     | |    gemini-2.5-flash-lite (free tier)     |
+|    Patients, Documents, Events, Audit Logs     | |    gemini-3.5-flash-lite (free tier)     |
 |  * Vector Storage (Weaviate Cloud / Local):    | |  * Local Offline Ollama Engine:          |
 |    384-dimensional Index with Tenant Filters   | |    qwen3:4b (offline development)        |
 |  * Document Storage (Ephemeral / Persistent):  | |  * Deterministic Mock Provider:          |

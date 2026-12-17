@@ -116,10 +116,9 @@ def test_document_persistence_across_simulated_restarts_and_vector_cleanup(
 
 
 def test_env_example_and_production_compose_settings_alignment() -> None:
-    """Verifies .env.example uses gemini-2.5-flash-lite and docker-compose.prod.yml config validates."""
+    """Verifies .env.example uses gemini-3.5-flash-lite and docker-compose.prod.yml config validates."""
     env_example = Path(".env.example").read_text(encoding="utf-8")
-    assert "GEMINI_MODEL=gemini-2.5-flash-lite" in env_example
-    assert "gemini-3.5-flash-lite" not in env_example
+    assert "GEMINI_MODEL=gemini-3.5-flash-lite" in env_example
 
     # Validate docker-compose.prod.yml env defaults against Settings production safety
     cfg = Settings(
@@ -132,7 +131,7 @@ def test_env_example_and_production_compose_settings_alignment() -> None:
         CORS_ORIGINS=["https://patient360.example.com"],
         LLM_PROVIDER="gemini",
         GEMINI_API_KEY="AIzaSyPlaceholderKey1234567890",
-        GEMINI_MODEL="gemini-2.5-flash-lite",
+        GEMINI_MODEL="gemini-3.5-flash-lite",
         ALLOW_MOCK_IN_PRODUCTION=False,
         LLM_FALLBACK_TO_MOCK=False,
         STORAGE_MODE="persistent",
@@ -140,4 +139,4 @@ def test_env_example_and_production_compose_settings_alignment() -> None:
         SECRET_KEY="x" * 40,
     )
     assert cfg.STORAGE_MODE == "persistent"
-    assert cfg.GEMINI_MODEL == "gemini-2.5-flash-lite"
+    assert cfg.GEMINI_MODEL == "gemini-3.5-flash-lite"

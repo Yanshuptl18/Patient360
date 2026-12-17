@@ -28,7 +28,7 @@
 | `CORS_ORIGIN_REGEX` | Optional | `^https://patient360-.*\.vercel\.app$` | Anchored `^https://` regex for Vercel preview URLs if needed. |
 | `LLM_PROVIDER` | Yes | `gemini` | `mock` is strictly rejected in production. |
 | `GEMINI_API_KEY` | Yes | `<gemini-api-key>` | Sent via `x-goog-api-key` header. |
-| `GEMINI_MODEL` | Yes | `gemini-2.5-flash-lite` | Matches `config.py` and `render.yaml`. |
+| `GEMINI_MODEL` | Yes | `gemini-3.5-flash-lite` | Matches `config.py` and `render.yaml`. |
 | `ALLOW_MOCK_IN_PRODUCTION` | Yes | `false` | Must be `false`. |
 | `LLM_FALLBACK_TO_MOCK` | Yes | `false` | Must be `false`. |
 | `STORAGE_MODE` | Yes | `ephemeral` (Render free) or `persistent` (Render Disk / Docker) | `persistent` requires a disk/volume mounted at `/var/data/...`. Free-tier `ephemeral` requires `EPHEMERAL_STORAGE_ACKNOWLEDGED=true`; raw user uploads do not persist across restarts while Neon chunks & Weaviate vectors do (`restore_demo_assets` re-copies bundled synthetic PDFs). |

@@ -18,7 +18,7 @@ The checked-in `render.yaml` requires external provider credentials to be suppli
 1. Managed Neon PostgreSQL `DATABASE_URL` (must include `sslmode=require`).
 2. Weaviate Cloud `WEAVIATE_URL`, `WEAVIATE_API_KEY`, and `WEAVIATE_COLLECTION_NAME=Patient360Chunks`.
 3. `CORS_ORIGINS` set to `https://patient360-omega.vercel.app` (without wildcards or `*`).
-4. `LLM_PROVIDER=gemini`, `GEMINI_MODEL=gemini-2.5-flash-lite`, and a valid free-tier `GEMINI_API_KEY`.
+4. `LLM_PROVIDER=gemini`, `GEMINI_MODEL=gemini-3.5-flash-lite`, and a valid free-tier `GEMINI_API_KEY`.
 5. Zero-cost demo flags: `ENVIRONMENT=production`, `DEBUG=false`, `DEMO_MODE=false`, `DEMO_ACCOUNTS_ENABLED=true`, `ALLOW_DEV_FALLBACKS=false`, `STORAGE_MODE=ephemeral`, `STORAGE_LOCAL_PATH=/tmp/patient360_documents`, and `EPHEMERAL_STORAGE_ACKNOWLEDGED=true`.
 6. A strong production `SECRET_KEY` (`>= 32` characters, non-default).
 

@@ -232,7 +232,7 @@ class GeminiLLMProvider(BaseLLMProvider):
         self,
         api_key: str | None = None,
         model_name: str | None = None,
-        timeout_seconds: float = 30.0,
+        timeout_seconds: float = 45.0,
     ) -> None:
         raw_key = api_key if api_key is not None else settings.GEMINI_API_KEY
         self.api_key = raw_key.strip().strip('"').strip("'").strip()

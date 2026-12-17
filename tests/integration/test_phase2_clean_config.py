@@ -32,7 +32,7 @@ def test_ephemeral_and_persistent_storage_modes_in_production() -> None:
         GEMINI_API_KEY="AIzaSyTestKeyForConfigValidation12345",
     )
     assert free_cfg.STORAGE_MODE == "ephemeral"
-    assert Settings.model_fields["GEMINI_MODEL"].default == "gemini-2.5-flash-lite"
+    assert Settings.model_fields["GEMINI_MODEL"].default == "gemini-3.5-flash-lite"
 
     with pytest.raises(ValueError, match="CORS_ORIGIN_REGEX"):
         Settings(

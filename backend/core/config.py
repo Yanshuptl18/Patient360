@@ -94,7 +94,7 @@ class Settings(BaseSettings):
     # LLM Provider Configuration (Multi-Provider Gateway: Mock, Gemini, Ollama)
     LLM_PROVIDER: Literal["mock", "gemini", "ollama", "openai", "claude"] = "mock"
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash-lite"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "qwen3:4b"
     OLLAMA_TIMEOUT_SECONDS: int = 60
