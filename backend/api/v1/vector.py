@@ -1,4 +1,4 @@
-"""Vector search and Qdrant collection status API endpoints."""
+"""Vector search and Weaviate collection status API endpoints."""
 
 from typing import Annotated
 
@@ -17,7 +17,7 @@ from backend.schemas.vector import (
     VectorSearchResultItem,
     VectorStatsResponse,
 )
-from backend.vector.store import get_vector_store
+from backend.vector.weaviate_store import get_weaviate_vector_store
 
 router = APIRouter()
 
@@ -26,11 +26,11 @@ router = APIRouter()
 def get_vector_collection_statistics(
     _current_user: Annotated[User, Depends(get_current_user)],
 ) -> VectorStatsResponse:
-    """Returns Qdrant vector collection health, dimensions, and indexed point counts."""
-    store = get_vector_store()
+    """Returns Weaviate vector collection health, dimensions, and indexed point counts."""
+    store = get_weaviate_vector_store()
     stats = store.get_collection_stats()
     return VectorStatsResponse(
-        collection_name=stats.get("collection_name", "patient360_chunks"),
+        collection_name=stats.get("collection_name", "Patient360Chunks"),
         status=stats.get("status", "UP"),
         vectors_count=stats.get("vectors_count", 0),
         indexed_vectors_count=stats.get("indexed_vectors_count", 0),
@@ -61,7 +61,7 @@ def search_vector_embeddings(
             f"User '{current_user.email}' is not authorized to search patient dossier '{request.patient_id}'."
         )
 
-    store = get_vector_store()
+    store = get_weaviate_vector_store()
     results = store.search(
         query=request.query,
         patient_id=request.patient_id,
@@ -94,7 +94,7 @@ def search_hybrid_retrieval(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> list[HybridSearchResultItem]:
     """
-    Executes hybrid retrieval combining dense vector similarity (Qdrant), sparse keyword search (BM25),
+    Executes hybrid retrieval combining dense vector similarity (Weaviate), sparse keyword search (BM25),
     and Reciprocal Rank Fusion (RRF).
     Enforces strict patient-level access boundary.
     """

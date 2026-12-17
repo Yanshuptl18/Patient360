@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from backend.auth.service import get_user_by_email, seed_default_users
 from backend.core.config import settings
 from backend.core.database import Base, SessionLocal, engine
+from backend.core.exceptions import Patient360Exception
 from backend.demo.restore import DEMO_DOCUMENTS, curated_pdf_bytes
 from backend.models.chunk import DocumentChunk
 from backend.models.document import Document
@@ -28,7 +29,7 @@ from backend.models.patient import Patient, UserPatientPermission
 from backend.models.research import ResearchStudy
 from backend.models.timeline import ClinicalEvent
 from backend.vector.embeddings import get_embedding_provider
-from backend.vector.store import get_vector_store
+from backend.vector.weaviate_store import get_weaviate_vector_store
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -207,7 +208,11 @@ def seed_demo_data(override_session: Session | None = None) -> None:
         logger.info("4. Generating real clinical PDF files and indexing vectors...")
         storage_dir = settings.storage_path
         storage_dir.mkdir(parents=True, exist_ok=True)
-        v_store = get_vector_store()
+        try:
+            v_store = get_weaviate_vector_store()
+        except Patient360Exception:
+            # Testing mode: Weaviate requires an injected client; skip vector indexing
+            v_store = None
         get_embedding_provider()
 
         docs_spec: list[dict[str, Any]] = [
@@ -497,11 +502,14 @@ def seed_demo_data(override_session: Session | None = None) -> None:
                     chunks_to_upsert.append(chunk)
 
                 # Index in vector store
-                try:
-                    v_store.upsert_chunks(chunks_to_upsert)
-                    logger.info("Indexed %d chunks for '%s'", len(chunks_to_upsert), spec["title"])
-                except Exception as exc:
-                    logger.warning("Vector indexing skipped/failed for '%s': %s", spec["title"], exc)
+                if v_store is None:
+                    logger.info("Vector store not configured; skipping indexing for '%s'", spec["title"])
+                else:
+                    try:
+                        v_store.upsert_chunks(chunks_to_upsert)
+                        logger.info("Indexed %d chunks for '%s'", len(chunks_to_upsert), spec["title"])
+                    except Exception as exc:
+                        logger.warning("Vector indexing skipped/failed for '%s': %s", spec["title"], exc)
             else:
                 created_docs_map[spec["filename"]] = existing_doc
 
@@ -681,7 +689,7 @@ def seed_demo_data(override_session: Session | None = None) -> None:
         print("  [+] Seeded Personas: Admin, Reviewer, Researcher, Auditor")
         print("  [+] Seeded Patients: 4 Synthetic Patient Dossiers (MRN 10001-10004)")
         print("  [+] Generated PDFs: Real multi-page clinical documents in storage")
-        print("  [+] Vector Chunks: Indexed into Qdrant for immediate grounded RAG")
+        print("  [+] Vector Chunks: Indexed into Weaviate for immediate grounded RAG")
         print("  [+] Clinical Events: 7 dated longitudinal events with active contradictions")
         print("  [+] Research Trials: 3 landmark oncology and cardiology RCTs")
         print("=" * 60 + "\n")

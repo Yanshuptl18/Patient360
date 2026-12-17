@@ -2,8 +2,8 @@
 
 from backend.retrieval.bm25 import BM25Document, BM25Index
 from backend.retrieval.rrf import reciprocal_rank_fusion
+from backend.vector import VectorSearchResult
 from backend.vector.embeddings import FastEmbedProvider
-from backend.vector.store import VectorSearchResult
 
 
 def test_hybrid_rrf_outperforms_dense_only_on_medical_acronyms() -> None:

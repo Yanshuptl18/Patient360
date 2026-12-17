@@ -42,7 +42,7 @@ def _isolate_derived_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
         def delete_document_chunks(self, patient_id: str, document_id: str) -> None:
             return None
 
-    monkeypatch.setattr("backend.vector.store.get_vector_store", lambda: _NoopStore())
+    monkeypatch.setattr("backend.vector.weaviate_store.get_weaviate_vector_store", lambda: _NoopStore())
     monkeypatch.setattr("backend.retrieval.bm25.get_bm25_registry", lambda: _NoopBm25())
 
 

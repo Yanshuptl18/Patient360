@@ -6,7 +6,7 @@ from typing import Literal
 
 from backend.retrieval.rrf import HybridSearchResult
 from backend.schemas.rag import CitationItem
-from backend.vector.store import VectorSearchResult
+from backend.vector import VectorSearchResult
 
 CITATION_REGEX = re.compile(
     r"\[Doc:\s*([a-zA-Z0-9_\-]+),\s*Page:?\s*(\d+)\]",

@@ -13,7 +13,7 @@ Safety rules:
   operator must re-seed a fresh demo database instead of silently replacing data).
 - Legacy documents whose ``file_path`` is not the content-addressed relative path
   are skipped.
-- Qdrant is re-synchronized from SQL chunks (derived data) only when it is empty,
+- Weaviate is re-synchronized from SQL chunks (derived data) only when it is empty,
   or explicitly with ``force_vectors``.
 """
 
@@ -228,7 +228,7 @@ def resync_demo_vectors(
     *,
     force: bool = False,
 ) -> int:
-    """Re-upserts SQL chunks of the demo documents into Qdrant when it is empty.
+    """Re-upserts SQL chunks of the demo documents into Weaviate when it is empty.
 
     Returns the number of chunks upserted. Failures are logged and reported as 0 so
     startup is never blocked by the vector store.
@@ -251,11 +251,11 @@ def resync_demo_vectors(
             if stats.get("status") == "UP" and int(stats.get("vectors_count") or 0) > 0:
                 return 0
         upserted = int(vector_store.upsert_chunks(chunks))
-    except Exception as exc:  # pragma: no cover - depends on external Qdrant
+    except Exception as exc:  # pragma: no cover - depends on external Weaviate
         logger.warning("Could not re-synchronize demo vectors: %s", type(exc).__name__)
         return 0
 
-    logger.info("Re-synchronized %d demo vector chunk(s) into Qdrant.", upserted)
+    logger.info("Re-synchronized %d demo vector chunk(s) into Weaviate.", upserted)
     return upserted
 
 
@@ -266,7 +266,7 @@ def restore_demo_assets(
     *,
     force_vectors: bool = False,
 ) -> dict[str, int]:
-    """Restores demo binaries and (when needed) Qdrant vectors. Never destructive."""
+    """Restores demo binaries and (when needed) Weaviate vectors. Never destructive."""
     from backend.documents.storage import get_storage
 
     active_storage = storage or get_storage()
@@ -274,10 +274,10 @@ def restore_demo_assets(
 
     if vector_store is None:
         try:
-            from backend.vector.store import get_vector_store
+            from backend.vector.weaviate_store import get_weaviate_vector_store
 
-            vector_store = get_vector_store()
-        except Exception as exc:  # pragma: no cover - depends on external Qdrant
+            vector_store = get_weaviate_vector_store()
+        except Exception as exc:  # pragma: no cover - depends on external Weaviate
             logger.warning("Vector store unavailable during demo restore: %s", type(exc).__name__)
             vector_store = None
 

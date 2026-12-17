@@ -609,7 +609,7 @@ const MainContent: React.FC = () => {
                           </span>
                           <span className="flex items-center space-x-1">
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                            <span>Vector Store: Qdrant (Ready)</span>
+                            <span>Vector Store: Weaviate (Ready)</span>
                           </span>
                           <span className="flex items-center space-x-1">
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />

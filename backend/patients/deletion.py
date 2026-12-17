@@ -11,7 +11,7 @@ from backend.documents.storage import DocumentStorageBackend, get_storage
 from backend.models.document import Document
 from backend.models.patient import Patient, UserPatientPermission
 from backend.models.timeline import ClinicalEvent
-from backend.vector.store import QdrantVectorStore, get_vector_store
+from backend.vector.weaviate_store import WeaviateVectorStore, get_weaviate_vector_store
 
 logger = logging.getLogger(__name__)
 
@@ -19,13 +19,13 @@ logger = logging.getLogger(__name__)
 def cascade_delete_patient(
     db: Session,
     patient_id: str,
-    vector_store: QdrantVectorStore | None = None,
+    vector_store: WeaviateVectorStore | None = None,
     current_user_id: str | None = None,
     storage: DocumentStorageBackend | None = None,
 ) -> dict[str, Any]:
     """
     Atomically purges all clinical and demographic records for a patient dossier:
-    1. Removes all vector embeddings from Qdrant by patient_id and document_id.
+    1. Removes all vector embeddings from Weaviate by patient_id and document_id.
     2. Purges ClinicalEvent records.
     3. Purges UserPatientPermission mappings.
     4. Purges Document and DocumentChunk database rows.
@@ -52,15 +52,12 @@ def cascade_delete_patient(
         doc.file_path: doc.file_hash_sha256 for doc in docs if doc.file_path
     }
 
-    # 2. Vector Store Purge (Qdrant)
-    try:
-        v_store = vector_store or get_vector_store()
-        v_store.delete_patient_chunks(patient_id=patient_id)
-        for doc_id in doc_ids:
-            v_store.delete_document_chunks(document_id=doc_id)
-        logger.info(f"Purged vector store chunks for patient '{patient_id}'.")
-    except Exception as exc:
-        logger.warning(f"Error purging vector store chunks for patient '{patient_id}': {exc}")
+    # 2. Vector Store Purge (Weaviate)
+    v_store = vector_store or get_weaviate_vector_store()
+    v_store.delete_patient_chunks(patient_id=patient_id)
+    for doc_id in doc_ids:
+        v_store.delete_document_chunks(document_id=doc_id, patient_id=patient_id)
+    logger.info(f"Purged vector store chunks for patient '{patient_id}'.")
 
     # Local import avoids a package import cycle through backend.documents.service.
     from backend.documents.service import delete_binary_if_unreferenced

@@ -1,7 +1,7 @@
 """Unit tests for CitationVerifier parsing, exact quote mapping, and claim verification."""
 
 from backend.rag.citations import CitationVerifier
-from backend.vector.store import VectorSearchResult
+from backend.vector import VectorSearchResult
 
 
 def test_citation_verifier_supported_citation() -> None:

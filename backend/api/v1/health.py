@@ -5,7 +5,6 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-import httpx
 from fastapi import APIRouter, Response
 from pydantic import BaseModel
 
@@ -32,64 +31,35 @@ class HealthResponse(BaseModel):
     components: dict[str, ComponentHealth]
 
 
-def check_qdrant_health() -> tuple[bool, int, str]:
-    """Checks Qdrant REST API liveness or active vector store instance."""
+def check_weaviate_health() -> tuple[bool, int, str]:
+    """Checks Weaviate Cloud connectivity or active vector store instance."""
     start = time.perf_counter()
 
     if settings.is_production:
         try:
-            from backend.vector.store import get_vector_store
+            from backend.vector.weaviate_store import get_weaviate_vector_store
 
-            store = get_vector_store()
-            if getattr(store, "is_embedded", False):
-                return False, 0, "Production requires the configured external Qdrant service"
+            store = get_weaviate_vector_store()
             stats = store.get_collection_stats()
             latency_ms = max(1, int((time.perf_counter() - start) * 1000))
             if stats.get("status") == "UP":
-                return True, latency_ms, f"Configured Qdrant collection ready ({stats.get('vectors_count', 0)} vectors)"
-            return False, latency_ms, "Configured Qdrant collection is unavailable"
+                return True, latency_ms, f"Configured Weaviate collection ready ({stats.get('vectors_count', 0)} vectors)"
+            return False, latency_ms, "Configured Weaviate collection is unavailable"
         except Exception as exc:
             latency_ms = max(1, int((time.perf_counter() - start) * 1000))
-            return False, latency_ms, f"Configured Qdrant unavailable: {type(exc).__name__}"
+            return False, latency_ms, f"Configured Weaviate unavailable: {type(exc).__name__}"
 
     # Fast path: Check active vector store singleton first if embedded
     try:
-        from backend.vector.store import get_vector_store
+        from backend.vector.weaviate_store import get_weaviate_vector_store
 
-        store = get_vector_store()
-        if getattr(store, "is_embedded", False):
-            stats = store.get_collection_stats()
-            latency_ms = max(1, int((time.perf_counter() - start) * 1000))
-            return True, latency_ms, f"Qdrant vector engine ready (Embedded, {stats.get('vectors_count', 0)} vectors)"
-    except Exception:
-        pass
-
-    url = f"http://{settings.QDRANT_HOST}:{settings.QDRANT_PORT}/readyz"
-    try:
-        with httpx.Client(timeout=0.5) as client:
-            resp = client.get(url)
-            latency_ms = int((time.perf_counter() - start) * 1000)
-            if resp.status_code == 200:
-                return True, latency_ms, "Qdrant vector engine ready (Standalone daemon)"
-    except Exception:
-        pass
-
-    # Check active vector store status
-    try:
-        from backend.vector.store import get_vector_store
-
-        store = get_vector_store()
+        store = get_weaviate_vector_store()
         stats = store.get_collection_stats()
-        latency_ms = int((time.perf_counter() - start) * 1000)
-        if stats.get("status") == "UP":
-            mode = "Embedded" if stats.get("is_embedded") else "Standalone"
-            return True, latency_ms, f"Qdrant vector engine ready ({mode}, {stats.get('vectors_count', 0)} vectors)"
+        latency_ms = max(1, int((time.perf_counter() - start) * 1000))
+        return True, latency_ms, f"Weaviate vector engine ready ({stats.get('vectors_count', 0)} vectors)"
     except Exception as exc:
-        latency_ms = int((time.perf_counter() - start) * 1000)
-        return False, latency_ms, f"Qdrant vector engine error: {str(exc)[:80]}"
-
-    latency_ms = int((time.perf_counter() - start) * 1000)
-    return False, latency_ms, "Qdrant unreachable"
+        latency_ms = max(1, int((time.perf_counter() - start) * 1000))
+        return False, latency_ms, f"Weaviate vector engine error: {str(exc)[:80]}"
 
 
 def check_storage_health() -> tuple[bool, int, str]:
@@ -191,13 +161,13 @@ def get_health(response: Response) -> HealthResponse:
     """
     Comprehensive system health probe assessing:
     - PostgreSQL connection
-    - Qdrant vector database liveness
+    - Weaviate vector database liveness
     - Local document storage filesystem writeability
     - Configured LLM provider connectivity
     - Background ingestion job queue status
     """
     db_ok, db_lat, db_msg = check_database_connection()
-    qd_ok, qd_lat, qd_msg = check_qdrant_health()
+    weaviate_ok, weaviate_lat, weaviate_msg = check_weaviate_health()
     st_ok, st_lat, st_msg = check_storage_health()
     llm_ok, llm_lat, llm_msg = check_llm_health()
     iq_ok, iq_lat, iq_msg = check_ingestion_queue_health()
@@ -209,9 +179,9 @@ def get_health(response: Response) -> HealthResponse:
             message=db_msg,
         ),
         "vector_store": ComponentHealth(
-            status="UP" if qd_ok else "DOWN",
-            latency_ms=qd_lat,
-            message=qd_msg,
+            status="UP" if weaviate_ok else "DOWN",
+            latency_ms=weaviate_lat,
+            message=weaviate_msg,
         ),
         "storage": ComponentHealth(
             status="UP" if st_ok else "DOWN",
@@ -230,10 +200,10 @@ def get_health(response: Response) -> HealthResponse:
         ),
     }
 
-    core_healthy = db_ok and qd_ok and st_ok and iq_ok
+    core_healthy = db_ok and weaviate_ok and st_ok and iq_ok
     if core_healthy and llm_ok:
         overall_status = "HEALTHY"
-    elif db_ok or qd_ok or st_ok:
+    elif db_ok or weaviate_ok or st_ok:
         overall_status = "DEGRADED"
     else:
         overall_status = "UNHEALTHY"

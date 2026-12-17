@@ -61,7 +61,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         logger.warning("Could not reconcile interrupted ingestion jobs at startup: %s", type(exc).__name__)
 
     # Zero-cost demo (Render Free, ephemeral storage): re-copy the curated synthetic PDFs
-    # and re-synchronize Qdrant from SQL when needed. Only runs on an explicitly enabled
+    # and re-synchronize Weaviate from SQL when needed. Only runs on an explicitly enabled
     # demo deployment, is fully idempotent, and never deletes or overwrites data.
     if settings.DEMO_ACCOUNTS_ENABLED:
         try:
@@ -74,6 +74,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             logger.warning("Could not restore demo assets at startup: %s", type(exc).__name__)
 
     yield
+    try:
+        from backend.vector.weaviate_store import WeaviateVectorStore
+
+        WeaviateVectorStore.close_instance()
+    except Exception as exc:
+        logger.warning("Failed to close Weaviate client cleanly: %s", type(exc).__name__)
     logger.info(f"Shutting down {settings.PROJECT_NAME}")
 
 

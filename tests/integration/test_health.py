@@ -50,7 +50,7 @@ def test_detailed_health_endpoint(client: TestClient) -> None:
 def test_detailed_health_endpoint_returns_503_when_dependencies_are_down(client: TestClient) -> None:
     with (
         patch("backend.api.v1.health.check_database_connection", return_value=(False, 1, "unavailable")),
-        patch("backend.api.v1.health.check_qdrant_health", return_value=(False, 1, "unavailable")),
+        patch("backend.api.v1.health.check_weaviate_health", return_value=(False, 1, "unavailable")),
         patch("backend.api.v1.health.check_storage_health", return_value=(False, 1, "unavailable")),
         patch("backend.api.v1.health.check_llm_health", return_value=(False, 1, "unavailable")),
         patch("backend.api.v1.health.check_ingestion_queue_health", return_value=(False, 1, "unavailable")),
@@ -63,7 +63,7 @@ def test_detailed_health_endpoint_returns_503_when_dependencies_are_down(client:
 def test_readiness_alias_returns_503_when_dependencies_are_down(client: TestClient) -> None:
     with (
         patch("backend.api.v1.health.check_database_connection", return_value=(False, 1, "unavailable")),
-        patch("backend.api.v1.health.check_qdrant_health", return_value=(False, 1, "unavailable")),
+        patch("backend.api.v1.health.check_weaviate_health", return_value=(False, 1, "unavailable")),
         patch("backend.api.v1.health.check_storage_health", return_value=(False, 1, "unavailable")),
         patch("backend.api.v1.health.check_llm_health", return_value=(False, 1, "unavailable")),
         patch("backend.api.v1.health.check_ingestion_queue_health", return_value=(False, 1, "unavailable")),

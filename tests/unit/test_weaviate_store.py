@@ -542,3 +542,74 @@ def test_weaviate_connect_local_when_no_url() -> None:
     assert call_kwargs["host"] == "localhost"
     assert call_kwargs["port"] == 8080
     assert call_kwargs["grpc_port"] == 50051
+
+
+def test_weaviate_vector_store_wraps_runtime_errors_as_503() -> None:
+    """Transient runtime Weaviate errors must map to safe 503 VECTOR_STORE_UNAVAILABLE."""
+    store, collection = _make_store()
+    chunk = _make_chunk("c1", "doc1", "patient-a", "Clinical finding.")
+
+    collection.data.exists.side_effect = RuntimeError("timeout https://secret-cluster")
+    with pytest.raises(Patient360Exception) as upsert_exc:
+        store.upsert_chunks([chunk])
+    assert upsert_exc.value.status_code == 503
+    assert upsert_exc.value.code == "VECTOR_STORE_UNAVAILABLE"
+    assert "secret-cluster" not in str(upsert_exc.value)
+
+    collection.query.near_vector.side_effect = RuntimeError("network reset https://secret-cluster")
+    with pytest.raises(Patient360Exception) as search_exc:
+        store.search(query="finding", patient_id="patient-a")
+    assert search_exc.value.status_code == 503
+    assert search_exc.value.code == "VECTOR_STORE_UNAVAILABLE"
+    assert "secret-cluster" not in str(search_exc.value)
+
+    collection.data.delete_many.side_effect = RuntimeError("socket closed")
+    with pytest.raises(Patient360Exception) as del_doc_exc:
+        store.delete_document_chunks("doc1", patient_id="patient-a")
+    assert del_doc_exc.value.status_code == 503
+    assert del_doc_exc.value.code == "VECTOR_STORE_UNAVAILABLE"
+
+    with pytest.raises(Patient360Exception) as del_pat_exc:
+        store.delete_patient_chunks("patient-a")
+    assert del_pat_exc.value.status_code == 503
+    assert del_pat_exc.value.code == "VECTOR_STORE_UNAVAILABLE"
+
+
+def test_weaviate_vector_store_close_instance_resets_singleton() -> None:
+    """close_instance() closes the underlying client and resets the singleton reference."""
+    store, _ = _make_store()
+    original = WeaviateVectorStore._instance
+    WeaviateVectorStore._instance = store
+    try:
+        WeaviateVectorStore.close_instance()
+        assert WeaviateVectorStore._instance is None
+        store.client.close.assert_called_once()
+    finally:
+        WeaviateVectorStore._instance = original
+
+
+def test_get_hybrid_retrieval_service_fails_closed_in_production() -> None:
+    """Production must never silently fall back to vector_store=None on Weaviate outage."""
+    import backend.retrieval.service as retrieval_mod
+
+    original_singleton = retrieval_mod._retrieval_service
+    retrieval_mod._retrieval_service = None
+    try:
+        with (
+            patch.object(settings, "ENVIRONMENT", "production"),
+            patch.object(settings, "ALLOW_DEV_FALLBACKS", False),
+            patch(
+                "backend.retrieval.service.get_weaviate_vector_store",
+                side_effect=Patient360Exception(
+                    message="Weaviate unavailable",
+                    code="VECTOR_STORE_UNAVAILABLE",
+                    status_code=503,
+                ),
+            ),
+        ):
+            with pytest.raises(Patient360Exception) as exc_info:
+                retrieval_mod.get_hybrid_retrieval_service()
+            assert exc_info.value.code == "VECTOR_STORE_UNAVAILABLE"
+            assert retrieval_mod._retrieval_service is None
+    finally:
+        retrieval_mod._retrieval_service = original_singleton

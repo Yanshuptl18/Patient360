@@ -2,7 +2,7 @@
 
 Verifies the Render Free architecture: ephemeral storage is acknowledged but never
 described as persistent, curated synthetic PDFs are shipped in the repository, and
-their restoration is idempotent and non-destructive. Qdrant re-synchronization is
+their restoration is idempotent and non-destructive. Weaviate re-synchronization is
 driven from SQL chunks.
 """
 

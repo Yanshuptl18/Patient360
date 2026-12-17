@@ -56,4 +56,4 @@ def setup_logging(debug: bool = False) -> None:
 
     # Silence noisy third-party loggers
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
-    logging.getLogger("qdrant_client").setLevel(logging.WARNING)
+    logging.getLogger("weaviate").setLevel(logging.WARNING)

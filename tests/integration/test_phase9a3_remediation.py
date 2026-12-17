@@ -38,7 +38,7 @@ from backend.rag.llm import LLMResponse
 from backend.rag.service import RAGService
 from backend.retrieval.bm25 import BM25SearchResult
 from backend.retrieval.service import HybridRetrievalService
-from backend.vector.store import VectorSearchResult
+from backend.vector import VectorSearchResult
 
 
 @pytest.fixture(autouse=True)

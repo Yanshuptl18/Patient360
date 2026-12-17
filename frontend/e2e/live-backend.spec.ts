@@ -72,17 +72,14 @@ test.describe('Phase 5 Live Backend E2E Verification (Unmocked)', () => {
   }) => {
     await page.goto('/');
 
-    // 1. LoginModal registration roles exclude admin
+    // 1. LoginModal is demo-only: OTP/registration UI must not appear
     const demoAccessBtn = page.getByRole('button', { name: /Demo Access/i });
     await expect(demoAccessBtn).toBeVisible({ timeout: 15000 });
     await demoAccessBtn.click();
-    const otpTab = page.getByRole('button', { name: 'Email OTP Login' });
-    await expect(otpTab).toBeVisible({ timeout: 5000 });
-    await otpTab.click();
-    await page.getByRole('button', { name: 'Register New Clinician' }).click();
-    const selectOptions = await page.locator('select option').allTextContents();
-    expect(selectOptions.some((o) => o.toLowerCase().includes('administrator'))).toBe(false);
-    expect(selectOptions.length).toBe(3);
+    await expect(page.getByText('Demo Access Portal')).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole('button', { name: 'Email OTP Login' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Register New Clinician' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close demo access portal' }).click();
 
     // 2. System Administrator login -> Operations & Evaluation Lab
     await page.goto('/');

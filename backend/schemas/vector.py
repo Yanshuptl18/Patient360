@@ -35,7 +35,7 @@ class VectorSearchResultItem(BaseModel):
 
 
 class VectorStatsResponse(BaseModel):
-    """Qdrant collection status and vector counts."""
+    """Weaviate collection status and vector counts."""
 
     collection_name: str
     status: str

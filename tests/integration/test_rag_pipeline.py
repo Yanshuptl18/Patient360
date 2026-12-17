@@ -71,7 +71,7 @@ def test_end_to_end_grounded_rag_query(
     assert upload_resp.status_code == 202
     doc_id = upload_resp.json()["document_id"]
 
-    # 3. Trigger document ingestion and Qdrant indexing
+    # 3. Trigger document ingestion and Weaviate indexing
     ingest_resp = client.post(f"/api/v1/documents/{doc_id}/ingest", headers=headers)
     assert ingest_resp.status_code == 200
     assert ingest_resp.json()["status"] == "completed"

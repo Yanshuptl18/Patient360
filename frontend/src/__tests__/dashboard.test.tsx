@@ -137,7 +137,7 @@ describe('Hospital Operational Dashboard Integration', () => {
       chunk_count: 8,
       total_tokens: 1540,
       pages_processed: 3,
-      message: 'Document successfully re-indexed into Qdrant.',
+      message: 'Document successfully re-indexed into Weaviate.',
     });
     vi.spyOn(api.audit, 'listLogs').mockResolvedValue(mockAuditLogs);
   });

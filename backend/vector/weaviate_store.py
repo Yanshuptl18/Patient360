@@ -292,6 +292,14 @@ class WeaviateVectorStore:
         except Exception as err:
             logger.warning("Error while closing Weaviate client (%s).", type(err).__name__)
 
+    @classmethod
+    def close_instance(cls) -> None:
+        """Closes and clears the cached singleton WeaviateVectorStore if initialized."""
+        instance = cls._instance
+        if instance is not None:
+            instance.close()
+            cls._instance = None
+
     def ensure_collection(self) -> None:
         """
         Ensures the vector collection exists with 384-dim Cosine metrics.
@@ -425,43 +433,53 @@ class WeaviateVectorStore:
         texts = [c.content for c in chunks]
         vectors = self.embedder.embed_documents(texts)
 
-        collection = self.client.collections.get(self.collection_name)
-        upserted = 0
-        for chunk, vector in zip(chunks, vectors, strict=True):
-            self._validate_vector(vector)
-            if not chunk.id or not str(chunk.id).strip():
-                raise ValueError("chunk id is required to store document chunks")
-            meta = chunk.metadata_json or {}
-            patient_id = meta.get("patient_id")
-            if not patient_id or not str(patient_id).strip():
-                raise ValueError("patient_id metadata is required to store document chunks")
-            properties = {
-                "chunk_id": chunk.id,
-                "document_id": chunk.document_id,
-                "patient_id": str(patient_id),
-                "page_number": chunk.page_number,
-                "chunk_index": chunk.chunk_index,
-                "content": chunk.content,
-                "raw_content": chunk.raw_content,
-                "token_count": chunk.token_count,
-                "doc_title": meta.get("doc_title", "Untitled"),
-                "doc_type": meta.get("doc_type", "patient_record"),
-                "doc_date": str(meta.get("doc_date", "")) if meta.get("doc_date") else "",
-            }
-            deterministic_uuid = self._deterministic_uuid(chunk.id)
-            if bool(collection.data.exists(deterministic_uuid)):
-                collection.data.replace(
-                    uuid=deterministic_uuid,
-                    properties=properties,
-                    vector=vector,
-                )
-            else:
-                collection.data.insert(
-                    properties=properties,
-                    vector=vector,
-                    uuid=deterministic_uuid,
-                )
-            upserted += 1
+        try:
+            collection = self.client.collections.get(self.collection_name)
+            upserted = 0
+            for chunk, vector in zip(chunks, vectors, strict=True):
+                self._validate_vector(vector)
+                if not chunk.id or not str(chunk.id).strip():
+                    raise ValueError("chunk id is required to store document chunks")
+                meta = chunk.metadata_json or {}
+                patient_id = meta.get("patient_id")
+                if not patient_id or not str(patient_id).strip():
+                    raise ValueError("patient_id metadata is required to store document chunks")
+                properties = {
+                    "chunk_id": chunk.id,
+                    "document_id": chunk.document_id,
+                    "patient_id": str(patient_id),
+                    "page_number": chunk.page_number,
+                    "chunk_index": chunk.chunk_index,
+                    "content": chunk.content,
+                    "raw_content": chunk.raw_content,
+                    "token_count": chunk.token_count,
+                    "doc_title": meta.get("doc_title", "Untitled"),
+                    "doc_type": meta.get("doc_type", "patient_record"),
+                    "doc_date": str(meta.get("doc_date", "")) if meta.get("doc_date") else "",
+                }
+                deterministic_uuid = self._deterministic_uuid(chunk.id)
+                if bool(collection.data.exists(deterministic_uuid)):
+                    collection.data.replace(
+                        uuid=deterministic_uuid,
+                        properties=properties,
+                        vector=vector,
+                    )
+                else:
+                    collection.data.insert(
+                        properties=properties,
+                        vector=vector,
+                        uuid=deterministic_uuid,
+                    )
+                upserted += 1
+        except (ValueError, Patient360Exception):
+            raise
+        except Exception as err:
+            logger.error("Weaviate vector upsert failed (%s).", type(err).__name__)
+            raise Patient360Exception(
+                message="Weaviate vector upsert failed.",
+                code="VECTOR_STORE_UNAVAILABLE",
+                status_code=503,
+            ) from err
 
         logger.info("Upserted %s vector chunks into '%s'.", upserted, self.collection_name)
         return upserted
@@ -487,23 +505,33 @@ class WeaviateVectorStore:
         query_vector = self.embedder.embed_query(query)
         self._validate_vector(query_vector)
 
-        collection = self.client.collections.get(self.collection_name)
+        try:
+            collection = self.client.collections.get(self.collection_name)
 
-        # Always enforce the server-side patient payload filter; never fall back to an
-        # unfiltered collection-wide search.
-        where_filter = Filter.by_property("patient_id").equal(patient_id)
+            # Always enforce the server-side patient payload filter; never fall back to an
+            # unfiltered collection-wide search.
+            where_filter = Filter.by_property("patient_id").equal(patient_id)
 
-        near_vector_kwargs: dict[str, Any] = {
-            "near_vector": query_vector,
-            "filters": where_filter,
-            "limit": top_k,
-            "return_metadata": MetadataQuery(distance=True),
-        }
-        if score_threshold > 0:
-            # Cosine distance = 1 - cosine similarity; Weaviate accepts a maximum distance.
-            near_vector_kwargs["distance"] = 1.0 - score_threshold
+            near_vector_kwargs: dict[str, Any] = {
+                "near_vector": query_vector,
+                "filters": where_filter,
+                "limit": top_k,
+                "return_metadata": MetadataQuery(distance=True),
+            }
+            if score_threshold > 0:
+                # Cosine distance = 1 - cosine similarity; Weaviate accepts a maximum distance.
+                near_vector_kwargs["distance"] = 1.0 - score_threshold
 
-        response = collection.query.near_vector(**near_vector_kwargs)
+            response = collection.query.near_vector(**near_vector_kwargs)
+        except (ValueError, Patient360Exception):
+            raise
+        except Exception as err:
+            logger.error("Weaviate vector search failed (%s).", type(err).__name__)
+            raise Patient360Exception(
+                message="Weaviate vector search failed.",
+                code="VECTOR_STORE_UNAVAILABLE",
+                status_code=503,
+            ) from err
 
         results: list[VectorSearchResult] = []
         for obj in response.objects:
@@ -564,9 +592,19 @@ class WeaviateVectorStore:
         if patient_id is not None:
             where_filter = where_filter & Filter.by_property("patient_id").equal(patient_id)
 
-        collection = self.client.collections.get(self.collection_name)
-        result = collection.data.delete_many(where=where_filter)
-        self._raise_on_delete_failure(result, "document")
+        try:
+            collection = self.client.collections.get(self.collection_name)
+            result = collection.data.delete_many(where=where_filter)
+            self._raise_on_delete_failure(result, "document")
+        except (ValueError, Patient360Exception):
+            raise
+        except Exception as err:
+            logger.error("Weaviate vector deletion failed (%s).", type(err).__name__)
+            raise Patient360Exception(
+                message="Weaviate vector deletion failed for document.",
+                code="VECTOR_STORE_UNAVAILABLE",
+                status_code=503,
+            ) from err
         logger.info(
             "Deleted vector chunks for document '%s' from '%s'.", document_id, self.collection_name
         )
@@ -576,11 +614,21 @@ class WeaviateVectorStore:
         if not patient_id or not str(patient_id).strip():
             raise ValueError("patient_id is required for vector deletion")
 
-        collection = self.client.collections.get(self.collection_name)
-        result = collection.data.delete_many(
-            where=Filter.by_property("patient_id").equal(patient_id)
-        )
-        self._raise_on_delete_failure(result, "patient")
+        try:
+            collection = self.client.collections.get(self.collection_name)
+            result = collection.data.delete_many(
+                where=Filter.by_property("patient_id").equal(patient_id)
+            )
+            self._raise_on_delete_failure(result, "patient")
+        except (ValueError, Patient360Exception):
+            raise
+        except Exception as err:
+            logger.error("Weaviate vector deletion failed (%s).", type(err).__name__)
+            raise Patient360Exception(
+                message="Weaviate vector deletion failed for patient.",
+                code="VECTOR_STORE_UNAVAILABLE",
+                status_code=503,
+            ) from err
         logger.info(
             "Deleted vector chunks for patient '%s' from '%s'.", patient_id, self.collection_name
         )

@@ -1,9 +1,13 @@
 """Integration tests for vector indexing, semantic search, and patient isolation."""
 
 import io
+import os
 
 import pymupdf
+import pytest
 from fastapi.testclient import TestClient
+
+LIVE_INFRA_ENABLED = os.environ.get("RUN_LIVE_INFRA_TESTS") == "1"
 
 
 def create_sample_medical_pdf() -> bytes:
@@ -33,6 +37,7 @@ def create_sample_medical_pdf() -> bytes:
     return pdf_bytes
 
 
+@pytest.mark.skipif(not LIVE_INFRA_ENABLED, reason="Requires live Weaviate cluster")
 def test_end_to_end_vector_indexing_and_search(
     client: TestClient, reviewer_headers: dict[str, str]
 ) -> None:
@@ -106,6 +111,7 @@ def test_end_to_end_vector_indexing_and_search(
     assert "[Document: Molecular Pathology Report | Page: 2" in top_hit["content"]
 
 
+@pytest.mark.skipif(not LIVE_INFRA_ENABLED, reason="Requires live Weaviate cluster")
 def test_vector_search_patient_isolation_and_rbac(
     client: TestClient,
     reviewer_headers: dict[str, str],

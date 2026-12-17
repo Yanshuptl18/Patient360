@@ -349,9 +349,9 @@ def delete_document(
         )
     try:
         from backend.retrieval.bm25 import get_bm25_registry
-        from backend.vector.store import get_vector_store
+        from backend.vector.weaviate_store import get_weaviate_vector_store
 
-        get_vector_store().delete_document_chunks(doc_id)
+        get_weaviate_vector_store().delete_document_chunks(document_id=doc_id, patient_id=patient_id)
         if patient_id:
             get_bm25_registry().delete_document_chunks(patient_id, doc_id)
     except Exception as vec_err:

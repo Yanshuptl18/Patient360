@@ -441,6 +441,7 @@ def test_security_headers_are_present(client: TestClient) -> None:
 def test_ephemeral_storage_is_not_reported_ready_in_production(monkeypatch) -> None:
     monkeypatch.setattr(health_module.settings, "ENVIRONMENT", "production")
     monkeypatch.setattr(health_module.settings, "STORAGE_MODE", "ephemeral")
+    monkeypatch.setattr(health_module.settings, "EPHEMERAL_STORAGE_ACKNOWLEDGED", False)
     is_healthy, _, message = health_module.check_storage_health()
     assert is_healthy is False
     assert "Ephemeral" in message

@@ -1,9 +1,13 @@
 """Integration tests for hybrid retrieval (Dense + Sparse BM25 + RRF) and API endpoints."""
 
 import io
+import os
 
 import pymupdf
+import pytest
 from fastapi.testclient import TestClient
+
+LIVE_INFRA_ENABLED = os.environ.get("RUN_LIVE_INFRA_TESTS") == "1"
 
 
 def create_hybrid_sample_pdf() -> bytes:
@@ -32,6 +36,7 @@ def create_hybrid_sample_pdf() -> bytes:
     return pdf_bytes
 
 
+@pytest.mark.skipif(not LIVE_INFRA_ENABLED, reason="Requires live Weaviate cluster")
 def test_hybrid_search_api_endpoint(
     client: TestClient, reviewer_headers: dict[str, str]
 ) -> None:
@@ -96,6 +101,7 @@ def test_hybrid_search_api_endpoint(
     assert top_hit["page_number"] == 1
 
 
+@pytest.mark.skipif(not LIVE_INFRA_ENABLED, reason="Requires live Weaviate cluster")
 def test_hybrid_search_cross_patient_rejection(
     client: TestClient, admin_headers: dict[str, str], reviewer_headers: dict[str, str]
 ) -> None:
@@ -128,6 +134,7 @@ def test_hybrid_search_cross_patient_rejection(
     assert resp.status_code == 403
 
 
+@pytest.mark.skipif(not LIVE_INFRA_ENABLED, reason="Requires live Weaviate cluster")
 def test_rag_query_with_hybrid_metadata(
     client: TestClient, reviewer_headers: dict[str, str]
 ) -> None:

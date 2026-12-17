@@ -10,6 +10,7 @@ Covers:
 
 import hashlib
 import json
+import os
 import re
 import uuid
 from datetime import date
@@ -28,7 +29,9 @@ from backend.documents.service import get_document
 from backend.models.chunk import DocumentChunk
 from backend.models.document import Document
 from backend.models.patient import Patient, UserPatientPermission
-from backend.vector.store import get_vector_store
+from backend.vector.weaviate_store import get_weaviate_vector_store
+
+LIVE_INFRA_ENABLED = os.environ.get("RUN_LIVE_INFRA_TESTS") == "1"
 
 
 # --------------------------------------------------------------------------------------
@@ -81,7 +84,7 @@ def _make_vector_document(db: Session, patient_id: str, content: str) -> Documen
     db.add(chunk)
     db.commit()
     db.refresh(chunk)
-    get_vector_store().upsert_chunks([chunk])
+    get_weaviate_vector_store().upsert_chunks([chunk])
     return document
 
 
@@ -110,7 +113,7 @@ def _headers(db: Session, email: str) -> dict[str, str]:
 
 
 class _SearchSpy:
-    """Records vector-store searches without touching Qdrant."""
+    """Records vector-store searches without touching Weaviate."""
 
     def __init__(self) -> None:
         self.calls: list[dict[str, object]] = []
@@ -123,6 +126,9 @@ class _SearchSpy:
 # --------------------------------------------------------------------------------------
 # F-01: API-level patient isolation
 # --------------------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(not LIVE_INFRA_ENABLED, reason="Requires live Weaviate cluster")
 def test_patient_can_only_search_authorized_vectors(
     client: TestClient, db: Session, patient_headers: dict[str, str]
 ) -> None:
@@ -216,6 +222,7 @@ def test_doctor_and_nurse_without_grant_are_denied(client: TestClient, db: Sessi
         assert response.status_code == 403, email
 
 
+@pytest.mark.skipif(not LIVE_INFRA_ENABLED, reason="Requires live Weaviate cluster")
 def test_hospital_admin_is_still_scoped_to_the_requested_patient(
     client: TestClient, db: Session
 ) -> None:
@@ -234,12 +241,12 @@ def test_hospital_admin_is_still_scoped_to_the_requested_patient(
     assert {item["patient_id"] for item in response.json()} == {first.id}
 
 
-def test_no_qdrant_search_runs_after_failed_authorization(
+def test_no_weaviate_search_runs_after_failed_authorization(
     client: TestClient, db: Session, patient_headers: dict[str, str], monkeypatch
 ) -> None:
     other = _make_patient(db)
     spy = _SearchSpy()
-    monkeypatch.setattr(vector_module, "get_vector_store", lambda: spy)
+    monkeypatch.setattr(vector_module, "get_weaviate_vector_store", lambda: spy)
 
     response = client.post(
         "/api/v1/vector/search",
@@ -252,7 +259,7 @@ def test_no_qdrant_search_runs_after_failed_authorization(
 
 
 def test_direct_service_invocation_cannot_search_unfiltered() -> None:
-    store = get_vector_store()
+    store = get_weaviate_vector_store()
 
     with pytest.raises(ValueError):
         store.search("synthetic", patient_id=None)  # type: ignore[arg-type]
@@ -338,6 +345,6 @@ def test_prod_compose_requires_secrets_without_weak_defaults() -> None:
     yaml.safe_load(text)  # must remain valid YAML
 
     assert "patient360_production_password" not in text
-    assert "change_me_qdrant_api_key" not in text
-    for variable in ("POSTGRES_PASSWORD", "QDRANT_API_KEY", "SECRET_KEY", "GEMINI_API_KEY"):
+    assert "change_me_weaviate_api_key" not in text
+    for variable in ("POSTGRES_PASSWORD", "WEAVIATE_API_KEY", "SECRET_KEY", "GEMINI_API_KEY"):
         assert f"${{{variable}:?" in text, variable

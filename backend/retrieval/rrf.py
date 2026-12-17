@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from backend.retrieval.bm25 import BM25SearchResult
-from backend.vector.store import VectorSearchResult
+from backend.vector import VectorSearchResult
 
 DEFAULT_RRF_K = 60
 
@@ -42,7 +42,7 @@ def reciprocal_rank_fusion(
     top_k: int = 5,
 ) -> list[HybridSearchResult]:
     """
-    Merges and deduplicates candidate chunks from Dense (Qdrant) and Sparse (BM25) retrievers
+    Merges and deduplicates candidate chunks from Dense (Weaviate) and Sparse (BM25) retrievers
     using Reciprocal Rank Fusion:
         Score(d) = sum_{m in {dense, sparse}} 1 / (k + Rank_m(d))
     where Rank is 1-indexed (1st item is rank 1).

@@ -51,8 +51,8 @@ def test_production_settings_rejects_insecure_key() -> None:
         DEBUG=False,
         DEMO_MODE=False,
         DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360?sslmode=require",
-        QDRANT_URL="https://qdrant.example",
-        QDRANT_API_KEY="qdrant-test-key",
+        WEAVIATE_URL="https://weaviate.example",
+        WEAVIATE_API_KEY="weaviate-test-key",
         CORS_ORIGINS=["https://patient360.example"],
         STORAGE_LOCAL_PATH="/var/data/patient360",
         LLM_PROVIDER="gemini",
@@ -71,8 +71,8 @@ def test_production_settings_reject_sqlite_database() -> None:
             DEBUG=False,
             DEMO_MODE=False,
             DATABASE_URL="sqlite:///./patient360.db?sslmode=require",
-            QDRANT_URL="https://qdrant.example",
-            QDRANT_API_KEY="qdrant-test-key",
+            WEAVIATE_URL="https://weaviate.example",
+            WEAVIATE_API_KEY="weaviate-test-key",
             CORS_ORIGINS=["https://patient360.example"],
             STORAGE_LOCAL_PATH="/var/data/patient360",
             LLM_PROVIDER="gemini",
@@ -88,8 +88,8 @@ def test_production_settings_reject_demo_mode() -> None:
             DEBUG=False,
             DEMO_MODE=True,
             DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360?sslmode=require",
-            QDRANT_URL="https://qdrant.example",
-            QDRANT_API_KEY="qdrant-test-key",
+            WEAVIATE_URL="https://weaviate.example",
+            WEAVIATE_API_KEY="weaviate-test-key",
             CORS_ORIGINS=["https://patient360.example"],
             STORAGE_LOCAL_PATH="/var/data/patient360",
             LLM_PROVIDER="gemini",
@@ -105,9 +105,10 @@ def test_production_settings_reject_local_document_storage() -> None:
             DEBUG=False,
             DEMO_MODE=False,
             DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360?sslmode=require",
-            QDRANT_URL="https://qdrant.example",
-            QDRANT_API_KEY="qdrant-test-key",
+            WEAVIATE_URL="https://weaviate.example",
+            WEAVIATE_API_KEY="weaviate-test-key",
             CORS_ORIGINS=["https://patient360.example"],
+            STORAGE_MODE="persistent",
             STORAGE_LOCAL_PATH="./storage/documents",
             LLM_PROVIDER="gemini",
             GEMINI_API_KEY="valid_mock_api_key_for_testing",
@@ -123,9 +124,10 @@ def test_production_settings_reject_unsafe_persistent_paths(storage_path: str) -
             DEBUG=False,
             DEMO_MODE=False,
             DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360?sslmode=require",
-            QDRANT_URL="https://qdrant.example",
-            QDRANT_API_KEY="qdrant-test-key",
+            WEAVIATE_URL="https://weaviate.example",
+            WEAVIATE_API_KEY="weaviate-test-key",
             CORS_ORIGINS=["https://patient360.example"],
+            STORAGE_MODE="persistent",
             STORAGE_LOCAL_PATH=storage_path,
             LLM_PROVIDER="gemini",
             GEMINI_API_KEY="valid_mock_api_key_for_testing",
@@ -149,8 +151,8 @@ def test_production_settings_require_sslmode(database_url: str) -> None:
             DEBUG=False,
             DEMO_MODE=False,
             DATABASE_URL=database_url,
-            QDRANT_URL="https://qdrant.example",
-            QDRANT_API_KEY="qdrant-test-key",
+            WEAVIATE_URL="https://weaviate.example",
+            WEAVIATE_API_KEY="weaviate-test-key",
             CORS_ORIGINS=["https://patient360.example"],
             STORAGE_LOCAL_PATH="/var/data/patient360",
             LLM_PROVIDER="gemini",
@@ -166,8 +168,8 @@ def test_production_settings_accept_sslmode_require() -> None:
         DEBUG=False,
         DEMO_MODE=False,
         DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360?sslmode=require",
-        QDRANT_URL="https://qdrant.example",
-        QDRANT_API_KEY="qdrant-test-key",
+        WEAVIATE_URL="https://weaviate.example",
+        WEAVIATE_API_KEY="weaviate-test-key",
         CORS_ORIGINS=["https://patient360.example"],
         STORAGE_LOCAL_PATH="/var/data/patient360",
         LLM_PROVIDER="gemini",
@@ -176,20 +178,20 @@ def test_production_settings_accept_sslmode_require() -> None:
     assert "sslmode=require" in s.DATABASE_URL.lower()
 
 
-def test_production_settings_require_qdrant_api_key() -> None:
-    """Production requires QDRANT_API_KEY to be set."""
+def test_production_settings_require_weaviate_api_key() -> None:
+    """Production requires WEAVIATE_API_KEY to be set."""
     from unittest.mock import patch
 
     from backend.core.config import settings
     from backend.core.exceptions import Patient360Exception
-    from backend.vector.store import QdrantVectorStore
+    from backend.vector.weaviate_store import WeaviateVectorStore
 
     with (
         patch.object(settings, "ENVIRONMENT", "production"),
-        patch.object(settings, "QDRANT_API_KEY", ""),
+        patch.object(settings, "WEAVIATE_API_KEY", ""),
     ):
-        with pytest.raises(Patient360Exception, match="QDRANT_API_KEY is required in production mode"):
-            QdrantVectorStore()
+        with pytest.raises(Patient360Exception, match="WEAVIATE_API_KEY is required in production mode"):
+            WeaviateVectorStore()
 
 
 @pytest.mark.parametrize(
@@ -204,8 +206,8 @@ def test_production_settings_reject_non_explicit_cors_origins(origin: str) -> No
             DEBUG=False,
             DEMO_MODE=False,
             DATABASE_URL="postgresql+psycopg2://user:password@db.example:5432/patient360?sslmode=require",
-            QDRANT_URL="https://qdrant.example",
-            QDRANT_API_KEY="qdrant-test-key",
+            WEAVIATE_URL="https://weaviate.example",
+            WEAVIATE_API_KEY="weaviate-test-key",
             CORS_ORIGINS=[origin],
             STORAGE_LOCAL_PATH="/var/data/patient360",
             LLM_PROVIDER="gemini",

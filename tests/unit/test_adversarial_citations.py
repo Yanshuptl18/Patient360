@@ -1,7 +1,7 @@
 """Unit tests for adversarial citation scenarios, polarity inversion, and numeric hallucination."""
 
 from backend.rag.citations import CitationVerifier
-from backend.vector.store import VectorSearchResult
+from backend.vector import VectorSearchResult
 
 
 def test_polarity_inversion_detected_as_unsupported() -> None:

@@ -2,7 +2,7 @@ from collections.abc import Sequence
 
 from backend.core.config import settings
 from backend.retrieval.rrf import HybridSearchResult
-from backend.vector.store import VectorSearchResult
+from backend.vector import VectorSearchResult
 
 CLINICAL_SYSTEM_PROMPT = """You are an evidence synthesis assistant for Patient360.
 Your sole responsibility is to answer the clinical inquiry using ONLY the verified source passages provided below.

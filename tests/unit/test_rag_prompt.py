@@ -1,7 +1,7 @@
 """Unit tests for GroundedPromptBuilder context assembly and security boundaries."""
 
 from backend.rag.prompt import GroundedPromptBuilder
-from backend.vector.store import VectorSearchResult
+from backend.vector import VectorSearchResult
 
 
 def test_grounded_prompt_builder_format() -> None:

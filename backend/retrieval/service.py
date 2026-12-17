@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.core.config import settings
+from backend.core.exceptions import Patient360Exception
 from backend.models.chunk import DocumentChunk
 from backend.models.document import Document
 from backend.retrieval.bm25 import (
@@ -20,21 +21,23 @@ from backend.retrieval.rrf import (
     HybridSearchResult,
     reciprocal_rank_fusion,
 )
-from backend.vector.store import QdrantVectorStore, get_vector_store
+from backend.vector.weaviate_store import WeaviateVectorStore, get_weaviate_vector_store
 
 logger = logging.getLogger(__name__)
 
 
 class HybridRetrievalService:
-    """Combines Qdrant dense vector search, sparse BM25, and optional Cross-Encoder reranking."""
+    """Combines Weaviate dense vector search, sparse BM25, and optional Cross-Encoder reranking."""
 
     def __init__(
         self,
-        vector_store: QdrantVectorStore | None = None,
+        vector_store: WeaviateVectorStore | None = None,
         bm25_registry: PatientBM25Registry | None = None,
         reranker: CrossEncoderReranker | None = None,
     ) -> None:
-        self.vector_store = vector_store or get_vector_store()
+        if vector_store is None and not settings.is_testing:
+            vector_store = get_weaviate_vector_store()
+        self.vector_store = vector_store
         self.bm25_registry = bm25_registry or get_bm25_registry()
         self.reranker = reranker or get_reranker()
 
@@ -77,7 +80,7 @@ class HybridRetrievalService:
     ) -> list[HybridSearchResult]:
         """Drops candidates that are no longer live, patient-owned SQL chunks.
 
-        Qdrant and BM25 cleanup is best-effort, so a soft-deleted or reassigned document can
+        Weaviate and BM25 cleanup is best-effort, so a soft-deleted or reassigned document can
         still be returned by the indexes. Re-checking each ``(chunk_id, document_id)`` pair
         against ``document_chunks``/``documents`` guarantees that only current, non-deleted,
         correctly-attributed evidence reaches prompt assembly and citation extraction.
@@ -137,7 +140,7 @@ class HybridRetrievalService:
     ) -> tuple[list[HybridSearchResult], dict[str, Any]]:
         """
         Executes hybrid retrieval:
-        1. Dense retrieval via Qdrant (top 20)
+        1. Dense retrieval via Weaviate (top 20)
         2. Sparse retrieval via BM25 (top 20)
         3. Reciprocal Rank Fusion merge (top K)
         Returns:
@@ -149,11 +152,14 @@ class HybridRetrievalService:
             self.sync_patient_bm25_from_db(db, patient_id)
 
         # 1. Dense retrieval
-        dense_results = self.vector_store.search(
-            query=query,
-            patient_id=patient_id,
-            top_k=dense_candidates_k,
-        )
+        if self.vector_store is not None:
+            dense_results = self.vector_store.search(
+                query=query,
+                patient_id=patient_id,
+                top_k=dense_candidates_k,
+            )
+        else:
+            dense_results = []
 
         # 2. Sparse retrieval
         sparse_results = bm25_index.search(
@@ -219,5 +225,12 @@ def get_hybrid_retrieval_service() -> HybridRetrievalService:
     """Returns singleton HybridRetrievalService instance."""
     global _retrieval_service
     if _retrieval_service is None:
-        _retrieval_service = HybridRetrievalService()
+        try:
+            _retrieval_service = HybridRetrievalService()
+        except Patient360Exception:
+            if not (settings.is_testing or settings.ALLOW_DEV_FALLBACKS):
+                raise
+            # Testing/dev fallback without injected client: create service without vector store.
+            # Callers must inject a vector store or handle the absence.
+            _retrieval_service = HybridRetrievalService(vector_store=None)
     return _retrieval_service

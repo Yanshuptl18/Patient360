@@ -1,6 +1,7 @@
 """Phase 5.1 regression tests for production OTP disablement, storage persistence, vector cleanup, and config parity."""
 
 import io
+import os
 from datetime import date
 from pathlib import Path
 
@@ -15,7 +16,9 @@ from backend.documents.storage import DocumentStorage
 from backend.ingestion.service import ingest_document
 from backend.models.patient import Patient
 from backend.models.user import User
-from backend.vector.store import get_vector_store
+from backend.vector.weaviate_store import get_weaviate_vector_store
+
+LIVE_INFRA_ENABLED = os.environ.get("RUN_LIVE_INFRA_TESTS") == "1"
 
 
 def _make_pdf_bytes(text: str) -> bytes:
@@ -59,10 +62,11 @@ def test_production_disables_otp_while_preserving_password_login(
     assert "access_token" in login_resp.json()
 
 
+@pytest.mark.skipif(not LIVE_INFRA_ENABLED, reason="Requires live Weaviate cluster")
 def test_document_persistence_across_simulated_restarts_and_vector_cleanup(
     db: Session, tmp_path: Path
 ) -> None:
-    """Documents survive storage instance restarts and deletion purges storage, DB, and Qdrant vectors."""
+    """Documents survive storage instance restarts and deletion purges storage, DB, and Weaviate vectors."""
     admin = db.query(User).filter(User.email == "admin@patient360.org").first()
     assert admin is not None
 
@@ -96,12 +100,12 @@ def test_document_persistence_across_simulated_restarts_and_vector_cleanup(
     assert storage_after_restart.exists(doc.file_path) is True
     assert storage_after_restart.read_file(doc.file_path) == pdf_bytes
 
-    # Verify vectors exist in Qdrant before deletion
-    store = get_vector_store()
+    # Verify vectors exist in Weaviate before deletion
+    store = get_weaviate_vector_store()
     hits_before = store.search("Metformin HbA1c", patient_id=patient.id, top_k=5)
     assert len(hits_before) >= 1
 
-    # Delete document and verify storage + DB + Qdrant vector cleanup
+    # Delete document and verify storage + DB + Weaviate vector cleanup
     delete_document(db=db, storage=storage_after_restart, document_id=doc.id, current_user=admin)
     assert storage_after_restart.exists(doc.file_path) is False
     db.refresh(doc)
@@ -123,8 +127,8 @@ def test_env_example_and_production_compose_settings_alignment() -> None:
         DEBUG=False,
         DEMO_MODE=False,
         DATABASE_URL="postgresql+psycopg2://patient360_user:strongpass@postgres:5432/patient360_db?sslmode=require",
-        QDRANT_URL="http://qdrant:6333",
-        QDRANT_API_KEY="strong-qdrant-api-key",
+        WEAVIATE_URL="http://weaviate:8080",
+        WEAVIATE_API_KEY="strong-weaviate-api-key",
         CORS_ORIGINS=["https://patient360.example.com"],
         LLM_PROVIDER="gemini",
         GEMINI_API_KEY="AIzaSyPlaceholderKey1234567890",

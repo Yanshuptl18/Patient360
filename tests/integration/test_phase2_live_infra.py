@@ -1,11 +1,10 @@
-"""Phase 2 tests: explicit fallback enforcement (offline) and live Postgres/Qdrant verification (opt-in)."""
+"""Phase 2 tests: explicit fallback enforcement (offline) and live Postgres/Weaviate verification (opt-in)."""
 
 import os
 import uuid
 from unittest.mock import patch
 
 import pytest
-from qdrant_client.models import PointStruct
 from sqlalchemy import text
 
 from backend.auth.service import get_user_by_email
@@ -15,7 +14,7 @@ from backend.core.exceptions import Patient360Exception
 from backend.models.patient import Patient
 from backend.patients.service import check_user_patient_access
 from backend.vector.embeddings import get_embedding_provider
-from backend.vector.store import QdrantVectorStore
+from backend.vector.weaviate_store import WeaviateVectorStore
 
 LIVE_INFRA_ENABLED = os.environ.get("RUN_LIVE_INFRA_TESTS") == "1"
 
@@ -35,17 +34,17 @@ def test_dev_db_fallback_disabled_raises_on_unreachable_db() -> None:
             _create_robust_engine()
 
 
-def test_dev_qdrant_fallback_disabled_raises_on_unreachable_qdrant() -> None:
-    """When ALLOW_DEV_FALLBACKS=False in development, unreachable Qdrant must fail loudly."""
+def test_dev_weaviate_fallback_disabled_raises_on_unreachable_weaviate() -> None:
+    """When ALLOW_DEV_FALLBACKS=False in development, unreachable Weaviate must fail loudly."""
     with (
         patch.object(settings, "ENVIRONMENT", "development"),
         patch.object(settings, "ALLOW_DEV_FALLBACKS", False),
-        patch.object(settings, "QDRANT_URL", ""),
-        patch.object(settings, "QDRANT_HOST", "127.0.0.1"),
-        patch.object(settings, "QDRANT_PORT", 59998),
+        patch.object(settings, "WEAVIATE_URL", ""),
+        patch.object(settings, "WEAVIATE_HOST", "127.0.0.1"),
+        patch.object(settings, "WEAVIATE_PORT", 59998),
     ):
         with pytest.raises(Patient360Exception, match="application startup is blocked"):
-            QdrantVectorStore(collection_name="patient360_unreachable_test")
+            WeaviateVectorStore(collection_name="patient360_unreachable_test")
 
 
 def test_production_settings_reject_allow_dev_fallbacks() -> None:
@@ -58,8 +57,8 @@ def test_production_settings_reject_allow_dev_fallbacks() -> None:
             ALLOW_DEV_FALLBACKS=True,
             SECRET_KEY="x" * 40,
             DATABASE_URL="postgresql+psycopg2://u:p@localhost:5432/db",
-            QDRANT_URL="https://qdrant.example.com:6333",
-            QDRANT_API_KEY="qdrant-key",
+            WEAVIATE_URL="https://weaviate.example.cloud",
+            WEAVIATE_API_KEY="weaviate-key",
             CORS_ORIGINS=["https://patient360.example.com"],
             STORAGE_MODE="ephemeral",
             STORAGE_LOCAL_PATH="/tmp/patient360_documents",
@@ -127,9 +126,10 @@ def test_live_postgres_connectivity_and_crud_isolation() -> None:
 
 
 @pytest.mark.skipif(not LIVE_INFRA_ENABLED, reason="Live infrastructure tests require RUN_LIVE_INFRA_TESTS=1")
-def test_live_qdrant_and_fastembed_roundtrip() -> None:
-    """Verifies real local Qdrant (localhost:6333) + FastEmbed 384-dim insert, retrieve, and delete."""
-    live_settings = Settings(_env_file=".env")
+def test_live_weaviate_and_fastembed_roundtrip() -> None:
+    """Verifies live Weaviate Cloud + FastEmbed 384-dim insert, retrieve, and delete."""
+    from backend.vector.weaviate_store import get_weaviate_vector_store
+
     embedder = get_embedding_provider()
     vec = embedder.embed_query("Synthetic renal function eGFR assessment")
     assert len(vec) == 384
@@ -137,36 +137,51 @@ def test_live_qdrant_and_fastembed_roundtrip() -> None:
     with (
         patch.object(settings, "ENVIRONMENT", "development"),
         patch.object(settings, "ALLOW_DEV_FALLBACKS", False),
-        patch.object(settings, "QDRANT_URL", live_settings.QDRANT_URL),
-        patch.object(settings, "QDRANT_HOST", live_settings.QDRANT_HOST),
-        patch.object(settings, "QDRANT_PORT", live_settings.QDRANT_PORT),
+        patch.object(settings, "WEAVIATE_URL", settings.WEAVIATE_URL),
+        patch.object(settings, "WEAVIATE_API_KEY", settings.WEAVIATE_API_KEY),
     ):
-        temp_collection = f"patient360_live_test_{uuid.uuid4().hex[:8]}"
-        store = QdrantVectorStore(collection_name=temp_collection, embedder=embedder)
-        assert store.is_embedded is False
-
-        point_id = str(uuid.uuid4())
+        store = get_weaviate_vector_store()
+        # Weaviate uses deterministic UUID5 IDs, so re-ingesting the same chunk_id is idempotent
+        chunk_id = f"synth-live-test-{uuid.uuid4().hex[:8]}"
         try:
-            store.client.upsert(
-                collection_name=temp_collection,
-                points=[
-                    PointStruct(
-                        id=point_id,
-                        vector=vec,
-                        payload={"patient_id": "synth-live-test", "content": "eGFR 48 mL/min"},
-                    )
-                ],
-            )
-            results = store.client.query_points(
-                collection_name=temp_collection,
-                query=vec,
-                limit=1,
-            ).points
-            assert len(results) == 1
-            assert str(results[0].id) == point_id
+            # Insert a synthetic chunk
+            from backend.models.chunk import DocumentChunk
 
-            store.client.delete(collection_name=temp_collection, points_selector=[point_id])
-            remaining = store.client.retrieve(collection_name=temp_collection, ids=[point_id])
-            assert len(remaining) == 0
+            chunk = DocumentChunk(
+                id=chunk_id,
+                document_id="synth-live-doc",
+                chunk_index=0,
+                page_number=1,
+                content="eGFR 48 mL/min",
+                raw_content="eGFR 48 mL/min",
+                token_count=4,
+                metadata_json={
+                    "patient_id": "synth-live-patient",
+                    "doc_title": "Synthetic Lab Report",
+                    "doc_type": "lab_report",
+                    "doc_date": "2024-01-10",
+                },
+            )
+            upserted = store.upsert_chunks([chunk])
+            assert upserted == 1
+
+            # Search for it
+            results = store.search(query="eGFR assessment", patient_id="synth-live-patient", top_k=5)
+            assert len(results) == 1
+            assert results[0].chunk_id == chunk_id
+            assert results[0].patient_id == "synth-live-patient"
+
+            # Verify patient isolation - wrong patient returns nothing
+            wrong_results = store.search(query="eGFR assessment", patient_id="wrong-patient", top_k=5)
+            assert len(wrong_results) == 0
+
+            # Delete by document + patient
+            store.delete_document_chunks(document_id="synth-live-doc", patient_id="synth-live-patient")
+            after_delete = store.search(query="eGFR assessment", patient_id="synth-live-patient", top_k=5)
+            assert len(after_delete) == 0
         finally:
-            store.client.delete_collection(temp_collection)
+            # Clean up patient-level vectors
+            try:
+                store.delete_patient_chunks(patient_id="synth-live-patient")
+            except Exception:
+                pass

@@ -4,7 +4,7 @@ import pytest
 
 from backend.retrieval.bm25 import BM25SearchResult
 from backend.retrieval.rrf import reciprocal_rank_fusion
-from backend.vector.store import VectorSearchResult
+from backend.vector import VectorSearchResult
 
 
 def test_reciprocal_rank_fusion_mathematical_scoring() -> None:

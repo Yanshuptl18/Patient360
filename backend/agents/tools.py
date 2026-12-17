@@ -56,7 +56,7 @@ def search_clinical_evidence(
     top_k: int = 5,
 ) -> list[dict[str, Any]]:
     """
-    Read-only tool: Executes hybrid dense (FastEmbed/Qdrant) + sparse (BM25) RRF search.
+    Read-only tool: Executes hybrid dense (FastEmbed/Weaviate) + sparse (BM25) RRF search.
     Guarded by check_user_patient_access.
     """
     if not check_user_patient_access(db, user=user, patient_id=patient_id, min_permission="read"):

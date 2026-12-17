@@ -175,7 +175,7 @@ describe('Five Role-Based Workspaces End-to-End Rendering', () => {
 
     expect(screen.getAllByText('System Admin Monitor').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Database: PostgreSQL (Ready)').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Vector Store: Qdrant (Ready)').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Vector Store: Weaviate (Ready)').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Open Full Operational Suite').length).toBeGreaterThan(0);
   });
 });
