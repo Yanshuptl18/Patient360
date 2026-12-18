@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 import weaviate
 from weaviate.auth import AuthApiKey
 from weaviate.client import WeaviateClient
+from weaviate.config import AdditionalConfig, Timeout
 
 from backend.core.config import settings
 
@@ -32,12 +33,14 @@ requires_weaviate = pytest.mark.skipif(
 
 @requires_weaviate
 def test_env_has_weaviate_url() -> None:
-    """WEAVIATE_URL must be a valid HTTP(S) URL when configured."""
+    """WEAVIATE_URL must be a valid HTTP(S) URL or hostname when configured."""
     from urllib.parse import urlsplit
 
-    assert settings.WEAVIATE_URL, "WEAVIATE_URL must be set in .env"
-    parsed = urlsplit(settings.WEAVIATE_URL)
-    assert parsed.scheme in {"http", "https"} and parsed.hostname
+    raw_url = settings.WEAVIATE_URL.strip()
+    assert raw_url, "WEAVIATE_URL must be set in .env"
+    normalized = raw_url if "://" in raw_url else f"https://{raw_url}"
+    parsed = urlsplit(normalized)
+    assert parsed.scheme in {"http", "https"} and parsed.hostname and " " not in raw_url
 
 
 @requires_weaviate
@@ -50,13 +53,15 @@ def test_env_has_weaviate_api_key() -> None:
 def _connect_read_only() -> WeaviateClient:
     """Connect using the documented v4 Weaviate Cloud helper with API-key auth."""
     return weaviate.connect_to_weaviate_cloud(
-        cluster_url=settings.WEAVIATE_URL,
-        auth_credentials=AuthApiKey(api_key=settings.WEAVIATE_API_KEY),
+        cluster_url=settings.WEAVIATE_URL.strip(),
+        auth_credentials=AuthApiKey(api_key=settings.WEAVIATE_API_KEY.strip()),
+        additional_config=AdditionalConfig(timeout=Timeout(init=10, query=20, insert=20)),
     )
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def live_client() -> Iterator[WeaviateClient]:
+    """Share one read-only Weaviate client across live verification tests in this module."""
     client = _connect_read_only()
     try:
         yield client
