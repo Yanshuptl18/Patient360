@@ -88,3 +88,6 @@ fastembed_cache/
 # Docker volumes & data
 postgres_data/
 weaviate_data/
+
+# Local private interview notes
+interview_prep/
