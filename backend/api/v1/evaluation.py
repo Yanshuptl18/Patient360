@@ -7,10 +7,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from backend.api.deps import get_current_user, get_db
+from backend.core.exceptions import AuthorizationError
 from backend.evaluation.service import EvaluationService, get_evaluation_service
 from backend.models.user import User
+from backend.patients.service import check_user_patient_access
 from backend.schemas.evaluation import (
     EvaluationBenchmarkItem,
+    EvaluationExecutionMode,
     EvaluationRunRequest,
     EvaluationRunResponse,
     EvaluationRunSummary,
@@ -34,14 +37,40 @@ def trigger_evaluation_run(
     service: Annotated[EvaluationService, Depends(get_evaluation_service)],
 ) -> EvaluationRunResponse:
     """
-    Executes the 50-item synthetic benchmark suite in the specified retrieval mode
-    (hybrid RRF, dense-only, sparse-only), persists metrics to the database, and creates an audit record.
+    Executes the synthetic benchmark suite in offline, live_retrieval, or live_e2e mode
+    for the specified retrieval strategy (hybrid RRF, dense_only, sparse_only).
+    Live modes require an authorized patient_id and strictly preserve patient isolation.
     """
-    run_record = service.run_benchmark(
-        db=db,
-        request=payload,
-        user_id=current_user.id,
-    )
+    if payload.evaluation_mode in (
+        EvaluationExecutionMode.LIVE_RETRIEVAL,
+        EvaluationExecutionMode.LIVE_E2E,
+    ):
+        if not payload.patient_id or not payload.patient_id.strip():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={
+                    "code": "PATIENT_ID_REQUIRED",
+                    "message": "patient_id is required for live_retrieval and live_e2e evaluation modes.",
+                },
+            )
+        if not check_user_patient_access(
+            db, user=current_user, patient_id=payload.patient_id.strip(), min_permission="read"
+        ):
+            raise AuthorizationError(
+                f"User '{current_user.email}' is not authorized to access patient dossier '{payload.patient_id}'."
+            )
+
+    try:
+        run_record = service.run_benchmark(
+            db=db,
+            request=payload,
+            user_id=current_user.id,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_EVALUATION_REQUEST", "message": str(exc)},
+        ) from exc
     return EvaluationRunResponse.model_validate(run_record)
 
 

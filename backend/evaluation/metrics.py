@@ -74,8 +74,8 @@ def calculate_citation_precision(
     valid_count = 0
     for citation in citations:
         doc_id = citation.get("document_id") or citation.get("doc_id")
-        status = citation.get("verification_status", "supported")
-        # Check either verification status or doc_id presence in valid retrieved chunks
+        status = citation.get("verification_status")
+        # Require explicit supported/partially_supported status or membership in valid_doc_ids
         if status in ("supported", "partially_supported"):
             valid_count += 1
         elif valid_doc_ids and doc_id in valid_doc_ids:

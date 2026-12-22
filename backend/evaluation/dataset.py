@@ -1306,7 +1306,7 @@ BENCHMARK_ITEMS_RAW: list[dict[str, Any]] = [
         "expected_answer_keywords": ["disseminated infection", "live vaccine", "tnf inhibitor", "contraindicated"],
         "mock_context": [
             {
-                "chunk_id": "CHUNK-MCONTRA-010",
+                "chunk_id": "CHUNK-MCONTRA-10",
                 "doc_title": "Rheumatology Immunization Safety Consensus",
                 "page_number": 2,
                 "content": "Live attenuated vaccines (e.g., MMR, varicella, yellow fever) are strictly contraindicated during immunosuppressive therapy with biologic agents such as Infliximab or Adalimumab due to risk of uninhibited vaccine viral replication and fatal disseminated infection.",
@@ -1962,7 +1962,7 @@ BENCHMARK_ITEMS_RAW: list[dict[str, Any]] = [
         "expected_answer_keywords": ["qsofa score 2", "sepsis alert", "respiratory rate >= 22"],
         "mock_context": [
             {
-                "chunk_id": "CHUNK-DIAG-010",
+                "chunk_id": "CHUNK-DIAG-10",
                 "doc_title": "Rapid Response Clinical Assessment 2025-02-24",
                 "page_number": 1,
                 "content": "qSOFA Screening: Respiratory rate 26 breaths/min (>= 22) [1 pt]; Altered mentation with GCS 13 (< 15) [1 pt]; Systolic BP 108 mmHg (<= 100) [0 pts]. Total qSOFA = 2. Positive sepsis screen triggered; lactate drawn and blood cultures sent x2.",
@@ -2126,7 +2126,7 @@ BENCHMARK_ITEMS_RAW: list[dict[str, Any]] = [
         "expected_answer_keywords": ["1:1:1 ratio", "prbc", "ffp", "platelets", "massive transfusion"],
         "mock_context": [
             {
-                "chunk_id": "CHUNK-TRIAGE-010",
+                "chunk_id": "CHUNK-TRIAGE-10",
                 "doc_title": "Blood Bank Massive Transfusion Audit 2025-09-29",
                 "page_number": 1,
                 "content": "MTP Activated for ex-sanguinating pelvic fracture. Blood bank released Cooler Pack 1 adhering to balanced 1:1:1 resuscitation protocol: 6 units uncrossed O-negative pRBCs, 6 units Fresh Frozen Plasma (FFP), and 1 apheresis unit of Platelets.",
@@ -2290,7 +2290,7 @@ BENCHMARK_ITEMS_RAW: list[dict[str, Any]] = [
         "expected_answer_keywords": ["endometrioid adenocarcinoma", "figo grade 1", "curettage"],
         "mock_context": [
             {
-                "chunk_id": "CHUNK-PROC-010",
+                "chunk_id": "CHUNK-PROC-10",
                 "doc_title": "Gynecologic Pathology Report 2024-03-08",
                 "page_number": 1,
                 "content": "Specimen: Endometrial fractional curettage. Microscopic: Proliferating neoplastic glands forming crowded confluent cribriform architecture without intervening stroma. Diagnosis: Endometrioid Adenocarcinoma, FIGO Grade 1 (Well-differentiated). Staging MRI requested.",
@@ -2454,7 +2454,7 @@ BENCHMARK_ITEMS_RAW: list[dict[str, Any]] = [
         "expected_answer_keywords": ["any influenza vaccine", "egg allergy", "cdc acip"],
         "mock_context": [
             {
-                "chunk_id": "CHUNK-ALLERGY-010",
+                "chunk_id": "CHUNK-ALLERGY-10",
                 "doc_title": "Infection Prevention & Vaccine Policy 2025-09-12",
                 "page_number": 1,
                 "content": "CDC ACIP Guidelines: Persons with a history of severe egg allergy may receive any age-appropriate influenza vaccine (egg-based or non-egg-based) in standard clinical settings without specialized post-vaccination observation periods.",

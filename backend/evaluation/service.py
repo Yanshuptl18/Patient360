@@ -48,9 +48,12 @@ class EvaluationService:
             details={
                 "name": run_record.name,
                 "mode": run_record.mode,
+                "evaluation_mode": req.evaluation_mode.value,
                 "git_commit": run_record.git_commit,
                 "total_items": run_record.total_items,
                 "passed_items": run_record.passed_items,
+                "errors_count": run_record.summary_metrics.get("errors_count", 0),
+                "llm_calls_used": run_record.summary_metrics.get("llm_calls_used", 0),
                 "faithfulness": run_record.faithfulness,
                 "citation_precision": run_record.citation_precision,
                 "recall_at_5": run_record.recall_at_5,
