@@ -2,7 +2,7 @@
 
 **Audit Date:** 2026-12-22
 **Repository:** `E:\project\Patient360` (`https://github.com/Yanshuptl18/Patient360`)
-**Branch / Commit:** `main` at `09b4b42` (`origin/main` matched; remediation commits `b02b73f`, `9e4110a`, `dc3ff74`, `09b4b42` pushed on top of audit baseline `798e197533f971adfa0c508bbedda1c993968141`)
+**Branch / Commit:** `main` at `e6e0ac5` (`origin/main` matched; remediation commits `b02b73f`, `9e4110a`, `dc3ff74`, `09b4b42`, `39f804e`, `e6e0ac5` pushed on top of audit baseline `798e197533f971adfa0c508bbedda1c993968141`)
 **Production Frontend:** `https://patient360-omega.vercel.app/` (serving verified build `/assets/index-DB41C96_.js`)
 **Production Backend:** `https://patient360-0uy1.onrender.com` (last verified live `/health/release` SHA: `dc3ff749c04dfb1f93ff0a6a89cdff9822e7a5e5`)
 **Testing Mode:** Strictly read-only against production; isolated local fixtures for write-dependent checks. No secrets printed.
@@ -132,17 +132,37 @@ Read-only `SELECT`-only inspection against configured Neon PostgreSQL:
 
 ---
 
-## 10–12. Real BM25, Dense Retrieval & RRF Results (Phase 7)
+## 10–12. Real `BenchmarkRunner` Evaluation Results (Upgraded in `e6e0ac5`)
 
-Measured with real `FastEmbedProvider` (ONNX), real `BM25Index` (`k1=1.5, b=0.75`), and real `reciprocal_rank_fusion(k=60)` across **163 clinical chunks** and **126 answerable queries** from `backend/evaluation/dataset.py` (no simulation):
+The built-in `BenchmarkRunner` (`backend/evaluation/runner.py`) no longer simulates retrieval or hardcodes `"supported"` citations. It reuses the production `BM25Index`, `reciprocal_rank_fusion` (`k=60`), `HybridRetrievalService` (with mandatory `patient_id` filter + SQL `revalidate_chunks`), `GroundedPromptBuilder`, `detect_prompt_injection`/`sanitize_prompt_input`, `MockLLMProvider`/configured LLM, and `CitationVerifier` across three cleanly separated modes:
 
-| Mode | Queries | Recall@5 | Recall@1 | MRR | P95 Latency | Status |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `dense_only` | 126 | `95.24%` | `88.89%` | `0.9193` | `39.1 ms` | **PASS** |
-| `sparse_only` (BM25) | 126 | `92.06%` | `76.19%` | `0.8237` | `0.8 ms` | **PASS** |
-| **`hybrid` (RRF `k=60`)** | **126** | **`95.24%`** | **`91.27%`** | **`0.9286`** | **`40.0 ms`** | **PASS** |
+- **`offline`** (default, zero network/API cost): real `BM25Index` + deterministic L2-normalized hash cosine (or optional `use_real_embeddings=True` for real `FastEmbedProvider` ONNX) + real `reciprocal_rank_fusion` + `MockLLMProvider` + `CitationVerifier`.
+- **`live_retrieval`** (read-only, zero LLM calls): requires authorized `patient_id` and DB session; runs live Weaviate Cloud + BM25 + RRF + SQL revalidation; marks generation metrics `not_measured` (`None`).
+- **`live_e2e`** (read-only retrieval + configured LLM, capped by `max_llm_calls` and `item_timeout_seconds`): sanitizes errors, classifies `timeout`/`rate_limit`/`provider_unavailable`, and never fabricates scores on errored/skipped items.
 
-*Important repository finding:* The built-in `BenchmarkRunner` in `backend/evaluation/runner.py` currently **simulates** retrieval (`retrieved_chunk_ids = list(golden_chunk_ids)`) and hardcodes citation statuses; only the standalone real eval (`interview_prep/run_real_rag_eval.py`, gitignored) measures true retrieval & LLM performance.
+Five chunk-ID zero-padding typos in `backend/evaluation/dataset.py` (`CHUNK-*-010` → `CHUNK-*-10`) exposed by removing the simulation were fixed. All retrieval metrics are computed strictly over the **126 answerable items with real golden chunk IDs** (never inflated by the 24 empty-golden abstention/adversarial items).
+
+### Offline Benchmark (150 items / 163 unique synthetic chunks, 126 answerable, 18 abstention)
+
+| Embedding Mode | Retrieval Mode | Pass | Recall@1 (`n=126`) | Recall@5 (`n=126`) | MRR (`n=126`) | Avg / P95 Retr | Faithfulness | Cit. Prec | Cit. Rec (`n=126`) | Unsupp. Rate | Abst. Acc (`n=18`, MockLLM) | P95 E2E |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Hash cosine (`offline`) | `hybrid` | `117/150` | `65.87%` | `87.30%` | `0.7496` | `8.29 / 8.78 ms` | `0.8800` | `1.0000` | `0.8730` | `0.0000` | `5.56%` | `9.79 ms` |
+| Hash cosine (`offline`) | `dense_only` | `108/150` | `48.41%` | `78.57%` | `0.6033` | `7.73 / 8.04 ms` | `0.8933` | `1.0000` | `0.7857` | `0.0000` | `16.67%` | `8.93 ms` |
+| Hash cosine (`offline`) | `sparse_only` | `124/150` | `75.40%` | `93.65%` | `0.8316` | `0.35 / 0.50 ms` | `0.8800` | `1.0000` | `0.9206` | `0.0000` | `0.00%` | `1.43 ms` |
+| **FastEmbed ONNX** | **`hybrid`** | **`131/150`** | **`90.48%`** | **`98.41%`** | **`0.9394`** | **`16.56 / 19.93 ms`** | **`0.8867`** | **`1.0000`** | **`0.9722`** | **`0.0000`** | `5.56%` | **`20.88 ms`** |
+| FastEmbed ONNX | `dense_only` | `133/150` | `91.27%` | `99.21%` | `0.9474` | `16.32 / 20.03 ms` | `0.9067` | `1.0000` | `0.9683` | `0.0000` | `22.22%` | `21.05 ms` |
+| FastEmbed ONNX | `sparse_only` | `124/150` | `75.40%` | `93.65%` | `0.8316` | `0.26 / 0.40 ms` | `0.8800` | `1.0000` | `0.9206` | `0.0000` | `0.00%` | `1.25 ms` |
+
+*Why MockLLM abstention accuracy is low (`5.56%`) in the shared 163-chunk offline corpus:* All 150 unrelated synthetic cases share one corpus without per-patient scoping, and `MockLLMProvider` matches single generic words (e.g., `"history"`, `"disease"`, `"hemoglobin"`) rather than reasoning semantically. Answer generation in `offline` mode uses `MockLLMProvider` (`metric_sources["llm_generation"] = "mock_llm"`).
+
+### Read-Only Live Smoke Test (`BenchmarkRunner` against Neon + Weaviate Cloud + Gemini `gemini-3.5-flash-lite`)
+
+| Mode | Sample (`patient_id`-scoped, read-only) | Recall@1 | Recall@5 | MRR | Retr Latency | Faithfulness | Cit. Prec | Cit. Rec | Abst. Acc | E2E Latency | Calls / Errors |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `live_retrieval` | `n=1` answerable (`hybrid`) | `100%` | `100%` | `1.00` | `1604.33 ms` avg (`2694.07 ms` P95, cold BM25 hydration) | `not_measured` | `not_measured` | `not_measured` | `not_measured` | `not_measured` | `0 / 0` |
+| `live_e2e` | `n=2` (`1` answerable + `1` unsupported Mars-rover query) | `100%` (`n=1`) | `100%` (`n=1`) | `1.00` (`n=1`) | `370.04 ms` avg (`400.47 ms` P95) | `1.00` | `1.00` | `1.00` (`n=1`) | `100%` (`1/1`) | `9731.64 ms` avg (`12042.30 ms` P95) | `2 / 0` |
+
+*Smoke-test caveat:* `live_e2e` intentionally capped at `max_llm_calls=2` synthetic queries to avoid unnecessary Gemini quota usage; full 150-item live Gemini evaluation has not been executed.
 
 ---
 
@@ -212,7 +232,7 @@ Measured with real `FastEmbedProvider` (ONNX), real `BM25Index` (`k1=1.5, b=0.75
 | :--- | :--- | :---: |
 | `ruff check .` | `All checks passed!` | **PASS** |
 | `mypy backend` | `Success: no issues found in 102 source files` | **PASS** |
-| `pytest` (full suite, `LLM_PROVIDER=mock`, SQLite) | **`403 passed, 12 skipped`** (`48s`, exit `0`, +6 new regression tests) | **PASS** |
+| `pytest` (full suite, `LLM_PROVIDER=mock`, SQLite) | **`413 passed, 12 skipped`** (exit `0`, +10 new benchmark mode/isolation tests) | **PASS** |
 | `tsc --noEmit` | Exit `0` | **PASS** |
 | `vitest run` | `8` files, **`28` tests passed** (`7.73s`, +4 new `HealthStatus` tests) | **PASS** |
 | `vite build` | `400.86 kB` (`92.69 kB` gzip) (`4.22s`) | **PASS** |
@@ -242,7 +262,7 @@ Measured with real `FastEmbedProvider` (ONNX), real `BM25Index` (`k1=1.5, b=0.75
 3. **No Tesseract OCR** on Render Free native Python runtime (`ocr_tesseract_available: false`).
 4. **In-process rate limiter & BM25 registry** (single worker only; requires Redis / external index to scale horizontally).
 5. **`npm` devDependency advisories** (9 build/test tool advisories; 0 runtime browser vulnerabilities).
-6. **Built-in `BenchmarkRunner`** simulates retrieval/citations instead of calling real search/LLM.
+6. **Offline `MockLLMProvider` abstention limit** — `offline` mode uses `MockLLMProvider` across an unscoped 163-chunk synthetic corpus, so generic keyword overlap lowers offline abstention accuracy (`5.56%`). Real LLM abstention is evaluated in `live_e2e` mode (`1/1` in smoke test; full-scale live Gemini run intentionally not executed to conserve quota).
 
 ---
 
@@ -255,4 +275,4 @@ Measured with real `FastEmbedProvider` (ONNX), real `BM25Index` (`k1=1.5, b=0.75
 | **P2** | Misleading cold-start status UI (`OPERATIONAL` header + `OFFLINE` cards) | `frontend/src/components/HealthStatus.tsx`, `frontend/src/__tests__/components.test.tsx` | **FIXED & LIVE** (`CHECKING` state added) | `dc3ff74` |
 | **P2** | Local `.env` `GEMINI_MODEL` drift (`gemini-flash-latest` vs prod `gemini-3.5-flash-lite`) | Local untracked `.env` | **FIXED LOCALLY** | *(untracked)* |
 | **P3** | Minor UI & doc polish (`EGFR` casing, duplicate `Clinical Guide`, Neon PG 18 README) | `frontend/src/components/AboutPage.tsx`, `frontend/src/components/Header.tsx`, `README.md` | **FIXED & PUSHED** | `09b4b42` |
-| **P3** | `BenchmarkRunner` simulates retrieval/citations | `backend/evaluation/runner.py` | **OPEN (documented)** | — |
+| **P3** | `BenchmarkRunner` simulates retrieval/citations | `backend/evaluation/runner.py`, `backend/evaluation/dataset.py`, `backend/evaluation/metrics.py`, `backend/schemas/evaluation.py`, `backend/api/v1/evaluation.py`, `tests/unit/test_benchmark_runner_modes.py` | **FIXED & PUSHED** (`offline`, `live_retrieval`, `live_e2e`; not auto-deployed to Render) | `e6e0ac5` |
