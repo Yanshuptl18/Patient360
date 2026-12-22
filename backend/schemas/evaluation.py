@@ -91,6 +91,8 @@ class EvaluationItemResult(BaseModel):
     llm_provider: str | None = None
     has_ground_truth: bool = True
     has_expected_citations: bool = True
+    cross_patient_chunks_count: int = 0
+    has_documented_negation: bool = False
     metric_sources: dict[str, str] = Field(default_factory=dict)
 
     model_config = ConfigDict(from_attributes=True)
@@ -161,6 +163,15 @@ class EvaluationRunRequest(BaseModel):
     use_real_embeddings: bool = Field(
         default=False,
         description="In offline mode, encode chunks/queries with local FastEmbed ONNX when available.",
+    )
+    offline_scope: str = Field(
+        default="shared_corpus",
+        description=(
+            "Offline scoping strategy: 'shared_corpus' tests retrieval against the full 163-chunk "
+            "distractor pool while scoping abstention checks per synthetic case (and reporting the "
+            "unscoped contamination baseline separately); 'patient_scoped' isolates every item to "
+            "its own synthetic patient_id."
+        ),
     )
     custom_items: list[EvaluationBenchmarkItem] | None = Field(
         default=None,

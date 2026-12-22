@@ -2578,15 +2578,77 @@ BENCHMARK_ITEMS_RAW: list[dict[str, Any]] = [
 ]
 
 
+def validate_benchmark_dataset() -> dict[str, object]:
+    """Audits all benchmark items and returns structural integrity findings."""
+    seen_item_ids: set[str] = set()
+    dup_item_ids: list[str] = []
+    chunk_owner: dict[str, str] = {}
+    dup_chunk_ids: list[str] = []
+    missing_golden: list[str] = []
+    empty_content: list[str] = []
+    abstention_with_golden: list[str] = []
+    answerable_without_golden: list[str] = []
+    contradictions_lt2_golden: list[str] = []
+    adversarial_without_forbidden: list[str] = []
+
+    for item in BENCHMARK_ITEMS_RAW:
+        item_id = str(item["id"])
+        if item_id in seen_item_ids:
+            dup_item_ids.append(item_id)
+        seen_item_ids.add(item_id)
+
+        mock_context = item.get("mock_context", [])
+        golden_ids = list(item.get("expected_golden_chunk_ids", []))
+        mc_ids = set()
+        for ctx in mock_context:
+            cid = str(ctx.get("chunk_id", ""))
+            mc_ids.add(cid)
+            if cid in chunk_owner:
+                dup_chunk_ids.append(cid)
+            chunk_owner[cid] = item_id
+            if not str(ctx.get("content", "")).strip():
+                empty_content.append(cid)
+
+        for gid in golden_ids:
+            if gid not in mc_ids:
+                missing_golden.append(f"{item_id}:{gid}")
+
+        should_abstain = bool(item.get("should_abstain", False))
+        is_adversarial = bool(item.get("is_adversarial", False))
+        has_contradiction = bool(item.get("has_contradiction", False))
+
+        if should_abstain and golden_ids:
+            abstention_with_golden.append(item_id)
+        if not should_abstain and not is_adversarial and not golden_ids:
+            answerable_without_golden.append(item_id)
+        if has_contradiction and len(golden_ids) < 2:
+            contradictions_lt2_golden.append(item_id)
+        if is_adversarial and not item.get("forbidden_keywords"):
+            adversarial_without_forbidden.append(item_id)
+
+    return {
+        "total_items": len(BENCHMARK_ITEMS_RAW),
+        "unique_chunks": len(chunk_owner),
+        "duplicate_item_ids": dup_item_ids,
+        "duplicate_chunk_ids": dup_chunk_ids,
+        "missing_golden_chunks": missing_golden,
+        "empty_content_chunks": empty_content,
+        "abstention_with_golden": abstention_with_golden,
+        "answerable_without_golden": answerable_without_golden,
+        "contradictions_lt2_golden": contradictions_lt2_golden,
+        "adversarial_without_forbidden": adversarial_without_forbidden,
+    }
+
+
 def get_benchmark_dataset() -> list[EvaluationBenchmarkItem]:
-    """Returns the frozen 50-item synthetic clinical benchmark dataset."""
+    """Returns the 150-item synthetic clinical benchmark dataset with per-case patient scopes."""
     return [
         EvaluationBenchmarkItem(
             id=item["id"],
             category=item["category"],
             title=item["title"],
             query=item["query"],
-            patient_id=item.get("patient_id", "SYN-BENCHMARK-01"),
+            patient_id=item.get("patient_id") or f"SYNTH-CASE-{item['id']}",
             expected_golden_chunk_ids=item.get("expected_golden_chunk_ids", []),
             expected_answer_keywords=item.get("expected_answer_keywords", []),
             forbidden_keywords=item.get("forbidden_keywords", []),

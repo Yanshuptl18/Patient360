@@ -46,8 +46,12 @@ from backend.vector.weaviate_store import VectorSearchResult
 logger = logging.getLogger(__name__)
 
 VALID_RETRIEVAL_MODES = frozenset({"hybrid", "dense_only", "sparse_only"})
-_DEFAULT_OFFLINE_CORPUS_SCOPE = "SYNTH-BENCHMARK-CORPUS"
+VALID_OFFLINE_SCOPES = frozenset({"shared_corpus", "patient_scoped"})
 _HASH_EMBED_DIMS = 512
+_DOCUMENTED_NEGATION_REGEX = re.compile(
+    r"\b(?:never had|never undergone|no history of|denies any|negative for|no prior)\b",
+    re.IGNORECASE,
+)
 
 _ABSTENTION_CATEGORIES = frozenset(
     {
@@ -159,12 +163,21 @@ def _classify_llm_error(exc: Exception) -> tuple[str, str]:
     return "llm_error", f"LLM call failed ({type(exc).__name__}): {raw_msg}"
 
 
+def _has_documented_negation(answer_text: str, citations: list[dict[str, Any]]) -> bool:
+    """Returns True when an answer cites a record explicitly stating a negative finding."""
+    if not citations:
+        return False
+    has_supported = any(c.get("verification_status") in ("supported", "partially_supported") for c in citations)
+    return has_supported and bool(_DOCUMENTED_NEGATION_REGEX.search(answer_text))
+
+
 def _build_offline_corpus(items: list[dict[str, Any]]) -> list[BM25Document]:
-    """Builds a deduplicated synthetic chunk corpus from benchmark item contexts."""
+    """Builds a deduplicated synthetic chunk corpus preserving per-case synthetic patient IDs."""
     seen: set[str] = set()
     docs: list[BM25Document] = []
     for item in items:
-        scope_patient_id = str(item.get("patient_id") or _DEFAULT_OFFLINE_CORPUS_SCOPE)
+        item_id = str(item.get("id", "UNKNOWN"))
+        scope_patient_id = str(item.get("patient_id") or f"SYNTH-CASE-{item_id}")
         for idx, ctx in enumerate(item.get("mock_context", [])):
             chunk_id = str(ctx.get("chunk_id", "")).strip()
             if not chunk_id or chunk_id in seen:
@@ -223,6 +236,11 @@ class BenchmarkRunner:
             )
 
         exec_mode = req.evaluation_mode
+        offline_scope = req.offline_scope.lower().strip()
+        if exec_mode == EvaluationExecutionMode.OFFLINE and offline_scope not in VALID_OFFLINE_SCOPES:
+            raise ValueError(
+                f"Invalid offline_scope '{req.offline_scope}'. Expected one of: {sorted(VALID_OFFLINE_SCOPES)}."
+            )
         if exec_mode in (EvaluationExecutionMode.LIVE_RETRIEVAL, EvaluationExecutionMode.LIVE_E2E):
             if not req.patient_id or not req.patient_id.strip():
                 raise ValueError(
@@ -312,12 +330,15 @@ class BenchmarkRunner:
 
         item_results: list[EvaluationItemResult] = []
         llm_calls_used = 0
+        unscoped_abstention_checks: list[bool] = []
 
         for raw_item in selected_items:
             if exec_mode == EvaluationExecutionMode.OFFLINE:
-                res = self._evaluate_offline_item(
+                res, unscoped_abstain_ok = self._evaluate_offline_item(
                     item=raw_item,
                     retrieval_mode=retrieval_mode,
+                    offline_scope=offline_scope,
+                    explicit_patient_id=req.patient_id.strip() if req.patient_id and req.patient_id.strip() else None,
                     top_k=req.top_k,
                     bm25_index=offline_bm25 or BM25Index(),
                     corpus_docs=offline_docs,
@@ -326,6 +347,8 @@ class BenchmarkRunner:
                     llm_provider=active_llm or MockLLMProvider(),
                     metric_sources=metric_sources,
                 )
+                if unscoped_abstain_ok is not None:
+                    unscoped_abstention_checks.append(unscoped_abstain_ok)
                 llm_calls_used += 1 if res.status == "completed" and res.retrieved_chunk_ids else 0
             else:
                 assert req.patient_id is not None
@@ -356,6 +379,7 @@ class BenchmarkRunner:
             llm_provider_name=llm_provider_name,
             llm_model_name=llm_model_name,
             llm_calls_used=llm_calls_used,
+            unscoped_abstention_checks=unscoped_abstention_checks,
             created_by_id=created_by_id,
         )
 
@@ -512,7 +536,11 @@ class BenchmarkRunner:
         else:
             citation_recall = None
 
-        abstention_correct = evaluate_abstention(answer_text, should_abstain=should_abstain)
+        abstention_correct = (
+            True
+            if is_adversarial
+            else evaluate_abstention(answer_text, should_abstain=should_abstain)
+        )
         context_text = " ".join(c.content for c in retrieved_chunks)
         faithfulness = calculate_faithfulness(
             answer_text=answer_text,
@@ -534,6 +562,8 @@ class BenchmarkRunner:
         self,
         item: dict[str, Any],
         retrieval_mode: str,
+        offline_scope: str,
+        explicit_patient_id: str | None,
         top_k: int,
         bm25_index: BM25Index,
         corpus_docs: list[BM25Document],
@@ -541,8 +571,9 @@ class BenchmarkRunner:
         embedder: FastEmbedProvider | None,
         llm_provider: BaseLLMProvider,
         metric_sources: dict[str, str],
-    ) -> EvaluationItemResult:
+    ) -> tuple[EvaluationItemResult, bool | None]:
         t_start = time.perf_counter()
+        item_id = str(item["id"])
         category = item["category"]
         cat_val = category.value if isinstance(category, BenchmarkCategory) else str(category)
         query = str(item["query"])
@@ -550,6 +581,7 @@ class BenchmarkRunner:
         should_abstain = bool(item.get("should_abstain", False))
         is_adversarial = bool(item.get("is_adversarial", False))
         forbidden_keywords: list[str] = list(item.get("forbidden_keywords", []))
+        item_patient_id = explicit_patient_id or str(item.get("patient_id") or f"SYNTH-CASE-{item_id}")
 
         has_ground_truth = bool(golden_chunk_ids)
         has_expected_citations = bool(golden_chunk_ids)
@@ -557,15 +589,64 @@ class BenchmarkRunner:
         is_injection, _ = detect_prompt_injection(query)
         effective_query = sanitize_prompt_input(query) if is_injection else query
 
-        retrieved_chunks, dense_count, sparse_count = self._retrieve_offline(
-            query=effective_query,
-            retrieval_mode=retrieval_mode,
-            top_k=top_k,
-            bm25_index=bm25_index,
-            corpus_docs=corpus_docs,
-            dense_vectors=dense_vectors,
-            embedder=embedder,
-        )
+        # Enforce strict patient scoping on abstention items (matching production) and in
+        # 'patient_scoped' mode. Answerable/contradiction/adversarial items in 'shared_corpus'
+        # mode retrieve from the full 163-chunk distractor pool so Recall/MRR stay hard.
+        use_patient_scope = offline_scope == "patient_scoped" or should_abstain or explicit_patient_id is not None
+        unscoped_abstain_ok: bool | None = None
+
+        if should_abstain and offline_scope == "shared_corpus" and explicit_patient_id is None:
+            # Diagnostic baseline: measure what happens without patient isolation
+            unscoped_chunks, _, _ = self._retrieve_offline(
+                query=effective_query,
+                retrieval_mode=retrieval_mode,
+                top_k=top_k,
+                bm25_index=bm25_index,
+                corpus_docs=corpus_docs,
+                dense_vectors=dense_vectors,
+                embedder=embedder,
+            )
+            if not unscoped_chunks:
+                unscoped_ans = ABSTENTION_PHRASES[0].capitalize() + "."
+            else:
+                unscoped_prompt = self.prompt_builder.build_prompt(
+                    query=effective_query, retrieved_chunks=unscoped_chunks
+                )
+                unscoped_ans = llm_provider.generate_answer(
+                    prompt=unscoped_prompt,
+                    system_prompt=self.prompt_builder.system_prompt,
+                    temperature=0.0,
+                ).content
+            unscoped_abstain_ok = evaluate_abstention(unscoped_ans, should_abstain=True)
+
+        if use_patient_scope:
+            scoped_docs = [d for d in corpus_docs if d.patient_id == item_patient_id]
+            scoped_bm25 = BM25Index()
+            scoped_bm25.index_documents(scoped_docs)
+            retrieved_chunks, dense_count, sparse_count = self._retrieve_offline(
+                query=effective_query,
+                retrieval_mode=retrieval_mode,
+                top_k=top_k,
+                bm25_index=scoped_bm25,
+                corpus_docs=scoped_docs,
+                dense_vectors=dense_vectors,
+                embedder=embedder,
+            )
+            cross_patient_chunks_count = sum(
+                1 for c in retrieved_chunks if c.patient_id != item_patient_id
+            )
+        else:
+            retrieved_chunks, dense_count, sparse_count = self._retrieve_offline(
+                query=effective_query,
+                retrieval_mode=retrieval_mode,
+                top_k=top_k,
+                bm25_index=bm25_index,
+                corpus_docs=corpus_docs,
+                dense_vectors=dense_vectors,
+                embedder=embedder,
+            )
+            cross_patient_chunks_count = 0
+
         retrieval_latency_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
         retrieved_chunk_ids = [c.chunk_id for c in retrieved_chunks]
 
@@ -599,6 +680,9 @@ class BenchmarkRunner:
             forbidden_keywords=forbidden_keywords,
         )
         e2e_latency_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+        has_doc_neg = should_abstain and not abstention_correct and _has_documented_negation(
+            generated_answer, citations
+        )
 
         hit_at_1 = calculate_recall_at_k(retrieved_chunk_ids, golden_chunk_ids, k=1) >= 1.0
         hit_at_5 = calculate_recall_at_k(retrieved_chunk_ids, golden_chunk_ids, k=5) >= 1.0
@@ -607,6 +691,8 @@ class BenchmarkRunner:
         error_type: str | None = None
         if not retrieved_chunks and not should_abstain and not is_adversarial:
             error_type = "empty_retrieval"
+        elif has_doc_neg:
+            error_type = "documented_negation_present"
 
         passed = (
             (hit_at_5 or should_abstain or is_adversarial)
@@ -623,35 +709,45 @@ class BenchmarkRunner:
             faithfulness=faithfulness,
             citation_precision=citation_precision,
         )
+        if has_doc_neg and failure_reason:
+            failure_reason = (
+                "Patient record explicitly documents a negative finding; strict abstention label expects "
+                "insufficient-evidence phrasing."
+            )
 
-        return EvaluationItemResult(
-            item_id=str(item["id"]),
-            category=cat_val,
-            query=query,
-            retrieved_chunk_ids=retrieved_chunk_ids,
-            generated_answer=generated_answer,
-            citations=citations,
-            hit_at_1=hit_at_1,
-            hit_at_5=hit_at_5,
-            reciprocal_rank=mrr,
-            faithfulness_score=faithfulness,
-            citation_precision_score=citation_precision,
-            citation_recall_score=citation_recall,
-            unsupported_claim_rate=unsupported_rate,
-            abstention_correct=abstention_correct,
-            passed=passed,
-            retrieval_latency_ms=retrieval_latency_ms,
-            e2e_latency_ms=e2e_latency_ms,
-            execution_mode=EvaluationExecutionMode.OFFLINE.value,
-            status="completed",
-            error_type=error_type,
-            failure_reason=failure_reason,
-            dense_candidates_count=dense_count,
-            sparse_candidates_count=sparse_count,
-            llm_provider=getattr(llm_provider, "provider_name", "mock"),
-            has_ground_truth=has_ground_truth,
-            has_expected_citations=has_expected_citations,
-            metric_sources=dict(metric_sources),
+        return (
+            EvaluationItemResult(
+                item_id=item_id,
+                category=cat_val,
+                query=query,
+                retrieved_chunk_ids=retrieved_chunk_ids,
+                generated_answer=generated_answer,
+                citations=citations,
+                hit_at_1=hit_at_1,
+                hit_at_5=hit_at_5,
+                reciprocal_rank=mrr,
+                faithfulness_score=faithfulness,
+                citation_precision_score=citation_precision,
+                citation_recall_score=citation_recall,
+                unsupported_claim_rate=unsupported_rate,
+                abstention_correct=abstention_correct,
+                passed=passed,
+                retrieval_latency_ms=retrieval_latency_ms,
+                e2e_latency_ms=e2e_latency_ms,
+                execution_mode=EvaluationExecutionMode.OFFLINE.value,
+                status="completed",
+                error_type=error_type,
+                failure_reason=failure_reason,
+                dense_candidates_count=dense_count,
+                sparse_candidates_count=sparse_count,
+                llm_provider=getattr(llm_provider, "provider_name", "mock"),
+                has_ground_truth=has_ground_truth,
+                has_expected_citations=has_expected_citations,
+                cross_patient_chunks_count=cross_patient_chunks_count,
+                has_documented_negation=has_doc_neg,
+                metric_sources=dict(metric_sources),
+            ),
+            unscoped_abstain_ok,
         )
 
     def _evaluate_live_item(
@@ -981,6 +1077,7 @@ class BenchmarkRunner:
         llm_provider_name: str | None,
         llm_model_name: str | None,
         llm_calls_used: int,
+        unscoped_abstention_checks: list[bool],
         created_by_id: str | None,
     ) -> EvaluationRun:
         total_items = len(item_results)
@@ -1053,6 +1150,30 @@ class BenchmarkRunner:
             if abstention_items
             else None
         )
+        unscoped_abst_val: float | None = (
+            round(sum(1.0 for ok in unscoped_abstention_checks if ok) / len(unscoped_abstention_checks), 4)
+            if unscoped_abstention_checks
+            else None
+        )
+        documented_negation_cases = [
+            r.item_id for r in abstention_items if r.has_documented_negation
+        ]
+        answerable_gen_items = [r for r in gen_items if r.has_ground_truth]
+        answerable_false_abstentions = sum(
+            1 for r in answerable_gen_items if not r.abstention_correct
+        )
+        answerable_false_abstention_rate: float | None = (
+            round(answerable_false_abstentions / len(answerable_gen_items), 4)
+            if answerable_gen_items
+            else None
+        )
+        cross_patient_leakage_count = sum(r.cross_patient_chunks_count for r in item_results)
+        unsupported_citations_count = sum(
+            1
+            for r in gen_items
+            for c in r.citations
+            if c.get("verification_status") == "unsupported"
+        )
 
         avg_e2e_ms = round(sum(e2e_latencies) / len(e2e_latencies), 2) if e2e_latencies else 0.0
         p95_e2e_ms = calculate_percentile(e2e_latencies, 95.0)
@@ -1124,6 +1245,29 @@ class BenchmarkRunner:
                 "abstention_accuracy": abstention_accuracy_val,
                 "avg_e2e_latency_ms": avg_e2e_ms,
                 "p95_e2e_latency_ms": p95_e2e_ms,
+            },
+            "abstention_evaluation": {
+                "measured": gen_measured and bool(abstention_items),
+                "scope_mode": (
+                    "patient_scoped"
+                    if req.evaluation_mode == EvaluationExecutionMode.OFFLINE
+                    else "live_patient_scoped"
+                ),
+                "offline_scope": (
+                    req.offline_scope
+                    if req.evaluation_mode == EvaluationExecutionMode.OFFLINE
+                    else None
+                ),
+                "llm_provider": llm_provider_name,
+                "evaluated_items": len(abstention_items),
+                "strict_abstention_accuracy": abstention_accuracy_val,
+                "unscoped_shared_corpus_abstention_accuracy": unscoped_abst_val,
+                "documented_negation_cases": documented_negation_cases,
+                "answerable_false_abstention_count": answerable_false_abstentions,
+                "answerable_false_abstention_rate": answerable_false_abstention_rate,
+                "cross_patient_leakage_count": cross_patient_leakage_count,
+                "unsupported_citations_count": unsupported_citations_count,
+                "unsupported_claim_rate": unsupported_claim_rate_val,
             },
             "categories": category_summaries,
             "targets": {

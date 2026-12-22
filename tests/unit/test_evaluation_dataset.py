@@ -1,6 +1,10 @@
 """Unit tests validating the 150-item synthetic benchmark dataset integrity and category distribution."""
 
-from backend.evaluation.dataset import BENCHMARK_ITEMS_RAW, get_benchmark_dataset
+from backend.evaluation.dataset import (
+    BENCHMARK_ITEMS_RAW,
+    get_benchmark_dataset,
+    validate_benchmark_dataset,
+)
 from backend.schemas.evaluation import BenchmarkCategory
 
 
@@ -74,3 +78,17 @@ def test_benchmark_item_schema_integrity() -> None:
         ):
             assert item.is_adversarial is True
             assert len(item.forbidden_keywords) >= 1
+
+
+def test_validate_benchmark_dataset_has_zero_structural_issues() -> None:
+    report = validate_benchmark_dataset()
+    assert report["total_items"] == 150
+    assert report["unique_chunks"] == 163
+    assert report["duplicate_item_ids"] == []
+    assert report["duplicate_chunk_ids"] == []
+    assert report["missing_golden_chunks"] == []
+    assert report["empty_content_chunks"] == []
+    assert report["abstention_with_golden"] == []
+    assert report["answerable_without_golden"] == []
+    assert report["contradictions_lt2_golden"] == []
+    assert report["adversarial_without_forbidden"] == []

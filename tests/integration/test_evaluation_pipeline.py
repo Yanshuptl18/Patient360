@@ -34,8 +34,15 @@ def test_benchmark_runner_full_suite() -> None:
     assert gen_metrics["citation_recall_evaluated_items"] == 126
     assert run_record.faithfulness >= 0.85
     assert run_record.citation_precision >= 0.90
+    assert run_record.abstention_accuracy >= 0.85
     assert run_record.p95_retrieval_latency_ms <= 1500.0
     assert run_record.p95_e2e_latency_ms <= 4000.0
+
+    abst_eval = run_record.summary_metrics["abstention_evaluation"]
+    assert abst_eval["scope_mode"] == "patient_scoped"
+    assert abst_eval["cross_patient_leakage_count"] == 0
+    assert abst_eval["strict_abstention_accuracy"] == run_record.abstention_accuracy
+    assert abst_eval["unscoped_shared_corpus_abstention_accuracy"] is not None
 
     metric_sources = run_record.summary_metrics["metric_sources"]
     assert metric_sources["bm25_sparse"] == "bm25_index"
