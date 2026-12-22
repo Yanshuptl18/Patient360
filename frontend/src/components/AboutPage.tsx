@@ -107,7 +107,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({
                 </div>
                 <div className="text-xs">
                   <div className="font-semibold text-slate-800">Discharge Summary & Pathology</div>
-                  <div className="text-slate-500 mt-0.5">Egfr Exon 19 Deletion identified • Page 2</div>
+                  <div className="text-slate-500 mt-0.5">EGFR Exon 19 Deletion identified • Page 2</div>
                 </div>
               </div>
 

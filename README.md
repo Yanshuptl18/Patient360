@@ -61,7 +61,7 @@ One-click sign-in is enabled on the public demo (`DEMO_ACCOUNTS_ENABLED=true`). 
 | :--- | :--- | :--- |
 | Frontend | React 18, TypeScript, Tailwind CSS, Vite | Vercel Hobby (`frontend/`) |
 | Backend | FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic | Render Free (`render.yaml`) |
-| Database | PostgreSQL 16 | Neon Free (`sslmode=require`) |
+| Database | PostgreSQL 18 (Neon) | Neon Free (`sslmode=require`) |
 | Vectors | Weaviate Cloud (`Patient360Chunks`, 384-d) | Weaviate Cloud Free |
 | Search & AI | FastEmbed (`bge-small-en-v1.5`), BM25, Gemini (`gemini-3.5-flash-lite`) | CPU embeddings + Gemini API |
 | Workflows | LangGraph | Multi-step review with approval gate |
