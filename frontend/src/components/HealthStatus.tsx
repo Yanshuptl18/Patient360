@@ -3,11 +3,30 @@ import { Database, Cpu, HardDrive, RefreshCw, CheckCircle2, AlertTriangle, XCirc
 import { HealthResponse } from '../types';
 import api, { ApiError } from '../services/api';
 
+function computeOverallStatus(health: HealthResponse | null, loading: boolean, error: string | null): string {
+  if (error && !health) return 'DOWN';
+  if (!health && loading) return 'CHECKING';
+  if (!health) return 'DOWN';
+
+  const statuses = [
+    health.components?.database?.status,
+    health.components?.vector_store?.status,
+    health.components?.storage?.status,
+    health.components?.llm_provider?.status,
+  ];
+  const anyDown = statuses.some((s) => s !== 'UP');
+  const allDown = statuses.every((s) => s !== 'UP');
+
+  if (allDown || health.status === 'UNHEALTHY') return 'UNHEALTHY';
+  if (anyDown || health.status === 'DEGRADED') return 'DEGRADED';
+  return health.status;
+}
+
 export const HealthStatus: React.FC = () => {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const [lastChecked, setLastChecked] = useState<Date>(new Date());
+  const [lastChecked, setLastChecked] = useState<Date | null>(null);
 
   const fetchHealth = async () => {
     setLoading(true);
@@ -38,21 +57,28 @@ export const HealthStatus: React.FC = () => {
       case 'UP':
       case 'HEALTHY':
         return (
-          <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
             <CheckCircle2 className="w-3 h-3 text-emerald-600" />
             <span>OPERATIONAL</span>
           </span>
         );
       case 'DEGRADED':
         return (
-          <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
+          <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200 shrink-0">
             <AlertTriangle className="w-3 h-3 text-amber-600" />
             <span>DEGRADED</span>
           </span>
         );
+      case 'CHECKING':
+        return (
+          <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+            <RefreshCw className="w-3 h-3 text-slate-500 animate-spin" />
+            <span>CHECKING</span>
+          </span>
+        );
       default:
         return (
-          <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200">
+          <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
             <XCircle className="w-3 h-3 text-rose-600" />
             <span>OFFLINE</span>
           </span>
@@ -60,10 +86,55 @@ export const HealthStatus: React.FC = () => {
     }
   };
 
+  const resolveCardStatus = (componentStatus?: string) => {
+    if (componentStatus) return componentStatus;
+    return loading && !health ? 'CHECKING' : 'DOWN';
+  };
+
   const db = health?.components?.database;
   const vector = health?.components?.vector_store;
   const storage = health?.components?.storage;
   const llm = health?.components?.llm_provider;
+  const overallStatus = computeOverallStatus(health, loading, error);
+
+  const cards = [
+    {
+      key: 'database',
+      title: 'Medical Database',
+      subtitle: 'Encrypted Patient Records',
+      icon: <Database className="w-4 h-4" />,
+      component: db,
+      okLabel: 'Connected and Active',
+      pendingLabel: 'Verifying...',
+    },
+    {
+      key: 'vector',
+      title: 'Evidence Search',
+      subtitle: 'Document Retrieval Engine',
+      icon: <Cpu className="w-4 h-4" />,
+      component: vector,
+      okLabel: 'Ready and Indexed',
+      pendingLabel: 'Checking...',
+    },
+    {
+      key: 'storage',
+      title: 'Document Archive',
+      subtitle: 'Medical Document Files',
+      icon: <HardDrive className="w-4 h-4" />,
+      component: storage,
+      okLabel: 'Writable Storage',
+      pendingLabel: 'Verifying...',
+    },
+    {
+      key: 'llm',
+      title: 'Clinical Assistant',
+      subtitle: 'Evidence Synthesis Service',
+      icon: <Sparkles className="w-4 h-4" />,
+      component: llm,
+      okLabel: 'Operational',
+      pendingLabel: 'Checking...',
+    },
+  ];
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm mb-8">
@@ -71,7 +142,7 @@ export const HealthStatus: React.FC = () => {
         <div>
           <div className="flex items-center space-x-3">
             <h2 className="text-base font-semibold text-slate-900 tracking-tight">System Service Status</h2>
-            {getStatusBadge(health?.status || (loading ? 'UP' : 'DOWN'))}
+            {getStatusBadge(overallStatus)}
           </div>
           <p className="text-xs text-slate-500 mt-1">
             Real-time operational availability for medical records, evidence search, document storage, and clinical assistant.
@@ -79,7 +150,7 @@ export const HealthStatus: React.FC = () => {
         </div>
 
         <div className="flex items-center space-x-3 text-xs text-slate-500">
-          <span>Checked: {lastChecked.toLocaleTimeString()}</span>
+          <span>{lastChecked ? `Checked: ${lastChecked.toLocaleTimeString()}` : 'Checking services...'}</span>
           <button
             onClick={fetchHealth}
             disabled={loading}
@@ -101,101 +172,39 @@ export const HealthStatus: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-5">
-          {/* Relational Database */}
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center space-x-2.5">
-                <div className="p-2 rounded-lg bg-teal-100 text-teal-800">
-                  <Database className="w-4 h-4" />
+          {cards.map((card) => {
+            const status = resolveCardStatus(card.component?.status);
+            const isUp = status === 'UP';
+            const footerLabel = card.component
+              ? isUp
+                ? card.okLabel
+                : 'Unavailable'
+              : card.pendingLabel;
+            return (
+              <div key={card.key} className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between gap-4">
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="p-2 rounded-lg bg-teal-100 text-teal-800 shrink-0">
+                      {card.icon}
+                    </div>
+                    {getStatusBadge(status)}
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-medium text-slate-900">{card.title}</h3>
+                    <span className="text-xs text-slate-500">{card.subtitle}</span>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="text-sm font-medium text-slate-900">Medical Database</h3>
-                  <span className="text-xs text-slate-500">Encrypted Patient Records</span>
-                </div>
-              </div>
-              {getStatusBadge(db?.status)}
-            </div>
-            <div className="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-              <span className="truncate max-w-[170px]" title={db?.message || 'Connected'}>
-                {db?.message ? 'Connected and Active' : 'Verifying...'}
-              </span>
-              <span className="font-mono text-slate-700 font-medium">
-                {db?.latency_ms ?? 0} ms
-              </span>
-            </div>
-          </div>
-
-          {/* Semantic Search Engine */}
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center space-x-2.5">
-                <div className="p-2 rounded-lg bg-teal-100 text-teal-800">
-                  <Cpu className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-medium text-slate-900">Evidence Search</h3>
-                  <span className="text-xs text-slate-500">Document Retrieval Engine</span>
+                <div className="pt-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+                  <span className="truncate max-w-[160px]" title={card.component?.message || footerLabel}>
+                    {footerLabel}
+                  </span>
+                  <span className="font-mono text-slate-700 font-medium">
+                    {card.component ? `${card.component.latency_ms} ms` : '—'}
+                  </span>
                 </div>
               </div>
-              {getStatusBadge(vector?.status)}
-            </div>
-            <div className="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-              <span className="truncate max-w-[170px]" title={vector?.message || 'Ready'}>
-                {vector?.message ? 'Ready and Indexed' : 'Checking...'}
-              </span>
-              <span className="font-mono text-slate-700 font-medium">
-                {vector?.latency_ms ?? 0} ms
-              </span>
-            </div>
-          </div>
-
-          {/* Document Storage */}
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center space-x-2.5">
-                <div className="p-2 rounded-lg bg-teal-100 text-teal-800">
-                  <HardDrive className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-medium text-slate-900">Document Archive</h3>
-                  <span className="text-xs text-slate-500">Medical Document Files</span>
-                </div>
-              </div>
-              {getStatusBadge(storage?.status)}
-            </div>
-            <div className="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-              <span className="truncate max-w-[170px]" title={storage?.message || 'Storage mounted'}>
-                {storage?.message ? 'Securely Mounted' : 'Verifying...'}
-              </span>
-              <span className="font-mono text-slate-700 font-medium">
-                {storage?.latency_ms ?? 0} ms
-              </span>
-            </div>
-          </div>
-
-          {/* LLM Clinical Assistant */}
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col justify-between">
-            <div className="flex items-start justify-between">
-              <div className="flex items-center space-x-2.5">
-                <div className="p-2 rounded-lg bg-teal-100 text-teal-800">
-                  <Sparkles className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-medium text-slate-900">Clinical Assistant</h3>
-                  <span className="text-xs text-slate-500">Evidence Synthesis Active</span>
-                </div>
-              </div>
-              {getStatusBadge(llm?.status || (health ? 'UP' : undefined))}
-            </div>
-            <div className="mt-4 pt-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-              <span className="truncate max-w-[170px]" title={llm?.message || 'Ready'}>
-                {llm?.message ? 'Operational' : 'Ready'}
-              </span>
-              <span className="font-mono text-slate-700 font-medium">
-                {llm?.latency_ms ?? 1} ms
-              </span>
-            </div>
-          </div>
+            );
+          })}
         </div>
       )}
     </div>
