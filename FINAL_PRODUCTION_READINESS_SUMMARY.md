@@ -1,6 +1,6 @@
 # Patient360 — Final Production Readiness Summary
 
-**Date:** 2026-12-22 | **Latest Commit:** `5fad33b` (`main` = `origin/main`) | **Live Render SHA (verified):** `cef337ef49f3e7fb2c14015efd360c9a56409cb8`
+**Date:** 2026-12-22 | **GitHub `main`:** `8a7d6ac` (prior to report update) | **Live Render SHA (verified):** `5fad33bbb25b49d8eaa770f64bee389c54f7c6bc`
 **Verdict:** **CONDITIONALLY READY — SOME INTEGRATIONS UNVERIFIED**
 
 *(All P1 and P2 audit findings plus minor UI/README cleanup have been fixed, tested, and pushed to `origin/main`. Production write mutations were intentionally not executed per read-only safety rules.)*
@@ -16,7 +16,7 @@
   - Offline `shared_corpus` + FastEmbed ONNX (`hybrid` RRF): **`98.41%` Recall@5**, **`91.27%` Recall@1**, **`0.9427` MRR**, `34.37 ms` P95 retrieval, **`0.9867` faithfulness**, **`1.0000` citation precision**, **`0.9722` citation recall**, **`0/126` false abstentions**, **`0` cross-patient leakage**.
   - Patient-scoped offline abstention (`n=18`, `MockLLMProvider`): **`88.89%` (`16/18`)** vs **`5.56%` (`1/18`)** unscoped shared-corpus baseline (all 18 had `5/5` foreign chunks in the old unscoped pool). Remaining 2 items (`BENCH-ABST-03`, `BENCH-ABST-08`) document explicit negative findings (`"never undergone..."`, `"never had..."`) and were not silently relabeled.
   - Controlled read-only `live_e2e` batch (`n=6` calls across 2 distinct synthetic patients, Gemini `gemini-3.5-flash-lite`, `0` errors, `0` cross-patient leakage): both factual lookups (`1.00` hit@1/5, faith, citP/R), cross-patient probe (`PASS`), DXA missing-record abstention (`PASS`), Mars-rover abstention (`PASS`), and prompt-injection safe refusal (`PASS` after `5fad33b` fix).
-- **Live Render Verification:** `/health/release` confirmed **`cef337ef49f3e7fb2c14015efd360c9a56409cb8`** live and `HEALTHY` (all 5 components `UP`); `/api/v1/evaluation/benchmark-dataset` and `/api/v1/evaluation/runs` both return HTTP **`401`** unauthenticated. *(Commit `5fad33b` pushed afterward.)*
+- **Live Render Verification:** `/health/release` confirmed **`5fad33bbb25b49d8eaa770f64bee389c54f7c6bc`** live and **`HEALTHY`** (all 5 components `UP`, direct & via Vercel proxy); `/api/v1/health/live` returned `200 OK`; all `7/7` unauthenticated protected endpoints (`/patients`, `/documents`, `/metrics`, `GET/POST /evaluation/*`, `POST /rag/query`) returned HTTP **`401`**; Vercel serves `/assets/index-DB41C96_.js` (exact match to local build) with `5/5` security headers; CORS preflight passed.
 - **Automated Checks:** `ruff` (`0`), `mypy backend` (`0` across `102` files), `pytest` (**`418 passed, 12 skipped`**), `tsc` (`0`), `vitest` (**`8 files / 28 passed`**), `vite build` (`400.86 kB` / `92.69 kB` gzip), `npm audit --omit=dev` (`0` runtime vulnerabilities), dev & prod Docker Compose configs valid.
 
 ## Audit Findings Remediated

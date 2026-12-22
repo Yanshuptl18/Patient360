@@ -4,7 +4,7 @@
 **Repository:** `E:\project\Patient360` (`https://github.com/Yanshuptl18/Patient360`)
 **Branch / Commit:** `main` at `5fad33b` (`origin/main` matched; commits `b02b73f`, `9e4110a`, `dc3ff74`, `09b4b42`, `39f804e`, `e6e0ac5`, `cef337e`, `5fad33b` pushed on top of audit baseline `798e197533f971adfa0c508bbedda1c993968141`)
 **Production Frontend:** `https://patient360-omega.vercel.app/` (serving verified build `/assets/index-DB41C96_.js`)
-**Production Backend:** `https://patient360-0uy1.onrender.com` (last verified live `/health/release` SHA: `cef337ef49f3e7fb2c14015efd360c9a56409cb8`; `5fad33b` pushed after that check)
+**Production Backend:** `https://patient360-0uy1.onrender.com` (verified live `/health/release` SHA: `5fad33bbb25b49d8eaa770f64bee389c54f7c6bc` — includes all code, security, reliability, and benchmark improvements)
 **Testing Mode:** Strictly read-only against production; isolated local fixtures for write-dependent checks. No secrets printed.
 
 ---
@@ -174,9 +174,11 @@ Why the earlier offline abstention rate was `5.56%` (`1/18`): all 18 abstention 
 *Sample-size caveat:* `n=6` controlled batch only — full 150-item live Gemini evaluation was intentionally not executed to conserve quota.
 
 ### Live Render Verification (Production)
-- **Live `/health/release` SHA:** `cef337ef49f3e7fb2c14015efd360c9a56409cb8` (confirmed Render auto-deployed the full `BenchmarkRunner` upgrade commit `e6e0ac5` + reports commit `cef337e`).
-- **Live `/api/v1/health/ready`:** HTTP **`200 HEALTHY`** (`uptime_seconds: 121`), all 5 components `UP` (`database`, `vector_store` 7 vectors, `storage`, `llm_provider` Gemini `gemini-3.5-flash-lite`, `ingestion_queue`).
-- **Live eval auth guards:** `GET /api/v1/evaluation/benchmark-dataset` → HTTP **`401`**; `GET /api/v1/evaluation/runs` → HTTP **`401`**.
+- **Live `/health/release` SHA:** **`5fad33bbb25b49d8eaa770f64bee389c54f7c6bc`** (confirmed Render deployed all code, security, reliability, `BenchmarkRunner`, and abstention-scoping commits; `8a7d6ac` contains reports only).
+- **Live `/api/v1/health/live`:** HTTP **`200 OK`** (`1226 ms`).
+- **Live `/api/v1/health/ready` (direct & via Vercel proxy):** HTTP **`200 HEALTHY`** (`uptime_seconds: 24–29`), all 5 components `UP` (`database` `694 ms`, `vector_store` `147 ms` / `7 vectors`, `storage` `0 ms`, `llm_provider` `282 ms` / Gemini `gemini-3.5-flash-lite`, `ingestion_queue` `697 ms` / `0 in flight, 0 dead-letter`).
+- **Live auth guards (7/7 unauthenticated protected endpoints → HTTP `401`):** `/api/v1/patients`, `/api/v1/documents`, `/metrics`, `GET /api/v1/evaluation/benchmark-dataset`, `GET /api/v1/evaluation/runs`, `POST /api/v1/evaluation/runs`, `POST /api/v1/rag/query`.
+- **Live Vercel frontend & CORS:** `GET /` HTTP **`200`** serving `/assets/index-DB41C96_.js` & `/assets/index-DmVbfU3m.css` (exact match to local Vite build) with `5/5` security headers; CORS preflight HTTP **`200`** (`ACAO: https://patient360-omega.vercel.app`).
 
 ---
 
