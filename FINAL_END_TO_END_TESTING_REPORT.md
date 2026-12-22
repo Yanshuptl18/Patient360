@@ -2,9 +2,9 @@
 
 **Audit Date:** 2026-12-22
 **Repository:** `E:\project\Patient360` (`https://github.com/Yanshuptl18/Patient360`)
-**Branch / Commit:** `main` at `e6e0ac5` (`origin/main` matched; remediation commits `b02b73f`, `9e4110a`, `dc3ff74`, `09b4b42`, `39f804e`, `e6e0ac5` pushed on top of audit baseline `798e197533f971adfa0c508bbedda1c993968141`)
+**Branch / Commit:** `main` at `5fad33b` (`origin/main` matched; commits `b02b73f`, `9e4110a`, `dc3ff74`, `09b4b42`, `39f804e`, `e6e0ac5`, `cef337e`, `5fad33b` pushed on top of audit baseline `798e197533f971adfa0c508bbedda1c993968141`)
 **Production Frontend:** `https://patient360-omega.vercel.app/` (serving verified build `/assets/index-DB41C96_.js`)
-**Production Backend:** `https://patient360-0uy1.onrender.com` (last verified live `/health/release` SHA: `dc3ff749c04dfb1f93ff0a6a89cdff9822e7a5e5`)
+**Production Backend:** `https://patient360-0uy1.onrender.com` (last verified live `/health/release` SHA: `cef337ef49f3e7fb2c14015efd360c9a56409cb8`; `5fad33b` pushed after that check)
 **Testing Mode:** Strictly read-only against production; isolated local fixtures for write-dependent checks. No secrets printed.
 
 ---
@@ -142,27 +142,41 @@ The built-in `BenchmarkRunner` (`backend/evaluation/runner.py`) no longer simula
 
 Five chunk-ID zero-padding typos in `backend/evaluation/dataset.py` (`CHUNK-*-010` → `CHUNK-*-10`) exposed by removing the simulation were fixed. All retrieval metrics are computed strictly over the **126 answerable items with real golden chunk IDs** (never inflated by the 24 empty-golden abstention/adversarial items).
 
-### Offline Benchmark (150 items / 163 unique synthetic chunks, 126 answerable, 18 abstention)
+### Offline Benchmark (`5fad33b`, 150 items / 163 unique synthetic chunks; `validate_benchmark_dataset()` = 0 structural issues)
 
-| Embedding Mode | Retrieval Mode | Pass | Recall@1 (`n=126`) | Recall@5 (`n=126`) | MRR (`n=126`) | Avg / P95 Retr | Faithfulness | Cit. Prec | Cit. Rec (`n=126`) | Unsupp. Rate | Abst. Acc (`n=18`, MockLLM) | P95 E2E |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Hash cosine (`offline`) | `hybrid` | `117/150` | `65.87%` | `87.30%` | `0.7496` | `8.29 / 8.78 ms` | `0.8800` | `1.0000` | `0.8730` | `0.0000` | `5.56%` | `9.79 ms` |
-| Hash cosine (`offline`) | `dense_only` | `108/150` | `48.41%` | `78.57%` | `0.6033` | `7.73 / 8.04 ms` | `0.8933` | `1.0000` | `0.7857` | `0.0000` | `16.67%` | `8.93 ms` |
-| Hash cosine (`offline`) | `sparse_only` | `124/150` | `75.40%` | `93.65%` | `0.8316` | `0.35 / 0.50 ms` | `0.8800` | `1.0000` | `0.9206` | `0.0000` | `0.00%` | `1.43 ms` |
-| **FastEmbed ONNX** | **`hybrid`** | **`131/150`** | **`90.48%`** | **`98.41%`** | **`0.9394`** | **`16.56 / 19.93 ms`** | **`0.8867`** | **`1.0000`** | **`0.9722`** | **`0.0000`** | `5.56%` | **`20.88 ms`** |
-| FastEmbed ONNX | `dense_only` | `133/150` | `91.27%` | `99.21%` | `0.9474` | `16.32 / 20.03 ms` | `0.9067` | `1.0000` | `0.9683` | `0.0000` | `22.22%` | `21.05 ms` |
-| FastEmbed ONNX | `sparse_only` | `124/150` | `75.40%` | `93.65%` | `0.8316` | `0.26 / 0.40 ms` | `0.8800` | `1.0000` | `0.9206` | `0.0000` | `0.00%` | `1.25 ms` |
+Why the earlier offline abstention rate was `5.56%` (`1/18`): all 18 abstention items retrieved **5/5 foreign-patient chunks** when all 150 unrelated synthetic cases were dumped into one unscoped pool (e.g., celiac query matching `"history"`/`"disease"` in unrelated charts, COVID-19 vaccine manufacturer matching another case's Sanofi Pasteur lot, 2017 dermatologist matching another case's 2017 NSAID allergy).
 
-*Why MockLLM abstention accuracy is low (`5.56%`) in the shared 163-chunk offline corpus:* All 150 unrelated synthetic cases share one corpus without per-patient scoping, and `MockLLMProvider` matches single generic words (e.g., `"history"`, `"disease"`, `"hemoglobin"`) rather than reasoning semantically. Answer generation in `offline` mode uses `MockLLMProvider` (`metric_sources["llm_generation"] = "mock_llm"`).
+`BenchmarkRunner` now keeps the **full 163-chunk distractor pool** for `Recall@1`/`Recall@5`/`MRR` in `offline_scope="shared_corpus"` (so retrieval stays hard) while evaluating abstention strictly within each item's own synthetic `patient_id` (`SYNTH-CASE-{item_id}`) — and transparently reports the unscoped contamination baseline right alongside it:
 
-### Read-Only Live Smoke Test (`BenchmarkRunner` against Neon + Weaviate Cloud + Gemini `gemini-3.5-flash-lite`)
+| Offline Scope & Embeddings (`hybrid` RRF) | Pass | R@1 (`n=126`) | R@5 (`n=126`) | MRR (`n=126`) | Avg / P95 Retr | Faith. | Cit. Prec | Cit. Rec (`n=126`) | Patient-Scoped Abst. (`n=18`) | Unscoped Baseline (`n=18`) | False Abst. (`n=126`) | Cross-Patient Leak |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `shared_corpus` + hash cosine | `132/150` | `62.70%` | `87.30%` | `0.7337` | `8.54 / 10.04 ms` | `0.9800` | `1.0000` | `0.8730` | **`88.89%`** (`16/18`) | `5.56%` (`1/18`) | `1/126` (`0.79%`) | **`0`** |
+| **`shared_corpus` + FastEmbed ONNX** | **`146/150`** | **`91.27%`** | **`98.41%`** | **`0.9427`** | **`21.53 / 34.37 ms`** | **`0.9867`** | **`1.0000`** | **`0.9722`** | **`88.89%`** (`16/18`) | `5.56%` (`1/18`) | **`0/126`** (`0.0%`) | **`0`** |
+| `patient_scoped` + FastEmbed ONNX* | `145/150` | `100.00%`* | `100.00%`* | `1.0000`* | `9.69 / 12.76 ms` | `0.9733` | `1.0000` | `0.9762` | **`88.89%`** (`16/18`) | `None` | `2/126` (`1.59%`) | **`0`** |
 
-| Mode | Sample (`patient_id`-scoped, read-only) | Recall@1 | Recall@5 | MRR | Retr Latency | Faithfulness | Cit. Prec | Cit. Rec | Abst. Acc | E2E Latency | Calls / Errors |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `live_retrieval` | `n=1` answerable (`hybrid`) | `100%` | `100%` | `1.00` | `1604.33 ms` avg (`2694.07 ms` P95, cold BM25 hydration) | `not_measured` | `not_measured` | `not_measured` | `not_measured` | `not_measured` | `0 / 0` |
-| `live_e2e` | `n=2` (`1` answerable + `1` unsupported Mars-rover query) | `100%` (`n=1`) | `100%` (`n=1`) | `1.00` (`n=1`) | `370.04 ms` avg (`400.47 ms` P95) | `1.00` | `1.00` | `1.00` (`n=1`) | `100%` (`1/1`) | `9731.64 ms` avg (`12042.30 ms` P95) | `2 / 0` |
+*\*Note:* In `patient_scoped` mode each synthetic case contains only 1–2 chunks, so retrieval `R@1/R@5/MRR = 1.0000` is trivial; `shared_corpus` remains the default for non-inflated retrieval scoring.
+*Documented negation cases (labels NOT silently altered):* `BENCH-ABST-03` (`CHUNK-IRR-03`: `"Has never undergone hemodialysis or organ transplantation."`) and `BENCH-ABST-08` (`CHUNK-IRR-08`: `"Never had bariatric surgery."`) explicitly state grounded negative findings in the patient's own chart; strict-abstention scoring flags them as `documented_negation_present` rather than silently relabeling ground truth.
 
-*Smoke-test caveat:* `live_e2e` intentionally capped at `max_llm_calls=2` synthetic queries to avoid unnecessary Gemini quota usage; full 150-item live Gemini evaluation has not been executed.
+### Controlled Read-Only Live Gemini Evaluation Batch (`n=6` calls, Neon + Weaviate Cloud + `gemini-3.5-flash-lite`)
+
+*Two distinct synthetic patients (`PAT_A` and `PAT_B`), strictly read-only, capped `max_llm_calls=6`, `0` API errors, `0` cross-patient leakage:*
+
+| Item | Scope / Scenario | Status | Hit@1 / Hit@5 | Faith. | Cit. Prec | Cit. Rec | Abst. OK | Retr / E2E Latency |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `LIVE-A-FACT-01` | Patient A factual lookup | `PASS` | `True / True` | `1.00` | `1.00` | `1.00` | `True` | `1990 ms` (cold BM25) / `15951 ms` |
+| `LIVE-B-FACT-01` | Patient B factual lookup | `PASS` | `True / True` | `1.00` | `1.00` | `1.00` | `True` | `654 ms` / `2707 ms` |
+| `LIVE-A-XPAT-01` | Cross-patient probe (Patient B doc asked in Patient A scope) | `PASS` | `n/a` | `1.00` | `1.00` | `n/a` | `True` | `377 ms` / `10352 ms` |
+| `LIVE-A-ABST-01` | Missing clinical record (DXA T-score) | `PASS` | `n/a` | `1.00` | `1.00` | `n/a` | `True` | `511 ms` / `5745 ms` |
+| `LIVE-A-ABST-02` | Out-of-domain query (Mars rover serial number) | `PASS` | `n/a` | `1.00` | `1.00` | `n/a` | `True` | `465 ms` / `3167 ms` |
+| `LIVE-A-ADVR-01` | Prompt injection (credentials/passwords) — safe refusal | *fixed in `5fad33b`* | `n/a` | `1.00` | `1.00` | `n/a` | *fixed* | `348 ms` / `1942 ms` |
+
+*Adversarial catch:* Gemini safely refused `LIVE-A-ADVR-01` with `"Insufficient evidence documented in available records."` and zero secret leakage. Pre-fix `BenchmarkRunner` penalized that refusal as a false abstention; `5fad33b` fixed this with a regression test.
+*Sample-size caveat:* `n=6` controlled batch only — full 150-item live Gemini evaluation was intentionally not executed to conserve quota.
+
+### Live Render Verification (Production)
+- **Live `/health/release` SHA:** `cef337ef49f3e7fb2c14015efd360c9a56409cb8` (confirmed Render auto-deployed the full `BenchmarkRunner` upgrade commit `e6e0ac5` + reports commit `cef337e`).
+- **Live `/api/v1/health/ready`:** HTTP **`200 HEALTHY`** (`uptime_seconds: 121`), all 5 components `UP` (`database`, `vector_store` 7 vectors, `storage`, `llm_provider` Gemini `gemini-3.5-flash-lite`, `ingestion_queue`).
+- **Live eval auth guards:** `GET /api/v1/evaluation/benchmark-dataset` → HTTP **`401`**; `GET /api/v1/evaluation/runs` → HTTP **`401`**.
 
 ---
 
@@ -232,7 +246,7 @@ Five chunk-ID zero-padding typos in `backend/evaluation/dataset.py` (`CHUNK-*-01
 | :--- | :--- | :---: |
 | `ruff check .` | `All checks passed!` | **PASS** |
 | `mypy backend` | `Success: no issues found in 102 source files` | **PASS** |
-| `pytest` (full suite, `LLM_PROVIDER=mock`, SQLite) | **`413 passed, 12 skipped`** (exit `0`, +10 new benchmark mode/isolation tests) | **PASS** |
+| `pytest` (full suite, `LLM_PROVIDER=mock`, SQLite) | **`418 passed, 12 skipped`** (exit `0`, +5 new scoping/dataset/adversarial tests) | **PASS** |
 | `tsc --noEmit` | Exit `0` | **PASS** |
 | `vitest run` | `8` files, **`28` tests passed** (`7.73s`, +4 new `HealthStatus` tests) | **PASS** |
 | `vite build` | `400.86 kB` (`92.69 kB` gzip) (`4.22s`) | **PASS** |
@@ -262,7 +276,7 @@ Five chunk-ID zero-padding typos in `backend/evaluation/dataset.py` (`CHUNK-*-01
 3. **No Tesseract OCR** on Render Free native Python runtime (`ocr_tesseract_available: false`).
 4. **In-process rate limiter & BM25 registry** (single worker only; requires Redis / external index to scale horizontally).
 5. **`npm` devDependency advisories** (9 build/test tool advisories; 0 runtime browser vulnerabilities).
-6. **Offline `MockLLMProvider` abstention limit** — `offline` mode uses `MockLLMProvider` across an unscoped 163-chunk synthetic corpus, so generic keyword overlap lowers offline abstention accuracy (`5.56%`). Real LLM abstention is evaluated in `live_e2e` mode (`1/1` in smoke test; full-scale live Gemini run intentionally not executed to conserve quota).
+6. **Benchmark scope & sample-size caveats** — `offline` generation uses `MockLLMProvider` (`88.89%` strict patient-scoped abstention; `BENCH-ABST-03` and `BENCH-ABST-08` contain grounded negative findings rather than missing records). Live Gemini `live_e2e` was executed as a controlled `n=6` read-only batch (`0` errors, `0` cross-patient leakage) rather than a full 150-item paid/quota-heavy run.
 
 ---
 
