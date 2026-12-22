@@ -76,9 +76,12 @@ def check_storage_health() -> tuple[bool, int, str]:
             if not os.path.ismount(persistent_root):
                 return False, 0, "Render persistent disk is not mounted at /var/data"
 
-        test_file = storage_dir / ".probe_check.tmp"
-        test_file.write_text("probe")
-        test_file.unlink()
+        storage_dir.mkdir(parents=True, exist_ok=True)
+        test_file = storage_dir / f".probe_check_{os.getpid()}_{time.monotonic_ns()}.tmp"
+        try:
+            test_file.write_text("probe")
+        finally:
+            test_file.unlink(missing_ok=True)
         latency_ms = int((time.perf_counter() - start) * 1000)
 
         if settings.is_production and settings.STORAGE_MODE != "persistent":

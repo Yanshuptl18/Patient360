@@ -108,3 +108,52 @@ def test_gemini_provider_strips_key_whitespace_and_formats_health_error() -> Non
         ok, _, message = provider.check_health()
     assert ok is False
     assert "HTTP 401: API key not valid." in message
+
+
+def test_check_storage_health_creates_missing_directory(tmp_path, monkeypatch) -> None:
+    """Cold-start probe initializes a missing local/ephemeral storage folder before writing."""
+    import backend.api.v1.health as health_mod
+
+    missing_dir = tmp_path / "cold_start_docs" / "nested"
+    assert not missing_dir.exists()
+    monkeypatch.setattr(health_mod.settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(health_mod.settings, "STORAGE_MODE", "ephemeral")
+    monkeypatch.setattr(health_mod.settings, "EPHEMERAL_STORAGE_ACKNOWLEDGED", True)
+    monkeypatch.setattr(health_mod.settings, "STORAGE_LOCAL_PATH", str(missing_dir))
+
+    ok, _, message = health_mod.check_storage_health()
+    assert ok is True
+    assert missing_dir.exists()
+    assert "NOT durable" in message
+    # Probe temp file must be cleaned up
+    assert list(missing_dir.glob(".probe_check_*.tmp")) == []
+
+
+def test_check_storage_health_fails_when_storage_unwritable(tmp_path, monkeypatch) -> None:
+    """Storage probe still returns DOWN when the directory cannot be created or written."""
+    from pathlib import Path
+
+    import backend.api.v1.health as health_mod
+
+    bad_dir = tmp_path / "unwritable_docs"
+    monkeypatch.setattr(health_mod.settings, "ENVIRONMENT", "development")
+    monkeypatch.setattr(health_mod.settings, "STORAGE_LOCAL_PATH", str(bad_dir))
+    with patch.object(Path, "write_text", side_effect=OSError("Read-only file system")):
+        ok, _, message = health_mod.check_storage_health()
+    assert ok is False
+    assert "Storage write check failed" in message
+
+
+def test_check_storage_health_rejects_unacknowledged_ephemeral_prod(tmp_path, monkeypatch) -> None:
+    """Ephemeral storage in production remains DOWN unless explicitly acknowledged."""
+    import backend.api.v1.health as health_mod
+
+    eph_dir = tmp_path / "eph_docs"
+    monkeypatch.setattr(health_mod.settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(health_mod.settings, "STORAGE_MODE", "ephemeral")
+    monkeypatch.setattr(health_mod.settings, "EPHEMERAL_STORAGE_ACKNOWLEDGED", False)
+    monkeypatch.setattr(health_mod.settings, "STORAGE_LOCAL_PATH", str(eph_dir))
+
+    ok, _, message = health_mod.check_storage_health()
+    assert ok is False
+    assert "EPHEMERAL_STORAGE_ACKNOWLEDGED" in message

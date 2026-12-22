@@ -30,11 +30,20 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             "STORAGE_MODE=ephemeral: uploaded PDF binaries are stored on the local filesystem and "
             "will be lost on container restart or redeploy. Do not treat this as persistent storage."
         )
+        try:
+            settings.storage_path.mkdir(parents=True, exist_ok=True)
+        except Exception as exc:
+            logger.warning("Could not initialize ephemeral storage directory at startup: %s", type(exc).__name__)
     else:
         logger.info(
             "Document storage mode: persistent at %s (the mounted volume must be durable).",
             settings.STORAGE_LOCAL_PATH,
         )
+        if not settings.is_production:
+            try:
+                settings.storage_path.mkdir(parents=True, exist_ok=True)
+            except Exception as exc:
+                logger.warning("Could not initialize local storage directory at startup: %s", type(exc).__name__)
 
     if settings.is_production:
         logger.info("Skipping automatic schema creation in production; schema changes must use reviewed Alembic migrations.")
