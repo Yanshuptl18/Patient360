@@ -141,3 +141,103 @@ def test_numeric_dosage_match_supported() -> None:
     assert len(citations) == 1
     assert citations[0].verification_status == "supported"
 
+
+def test_without_adverse_events_multi_sentence_not_false_positive() -> None:
+    """Regression: 'without adverse events' must not conflict with an unrelated affirmative sentence."""
+    verifier = CitationVerifier()
+    chunks = [
+        VectorSearchResult(
+            chunk_id="chk-allergy-01",
+            document_id="doc-allergy-01",
+            patient_id="pat-1",
+            page_number=1,
+            chunk_index=0,
+            content=(
+                "Patient has history of IgE-mediated anaphylaxis to Amoxicillin. "
+                "Cefazolin was administered as a supervised test dose without adverse events."
+            ),
+            raw_content=(
+                "Patient has history of IgE-mediated anaphylaxis to Amoxicillin. "
+                "Cefazolin was administered as a supervised test dose without adverse events."
+            ),
+            score=0.91,
+            doc_title="Allergy_Consult.pdf",
+            doc_type="clinical_note",
+            doc_date="2024-04-15",
+        )
+    ]
+
+    answer = (
+        "The patient has a documented penicillin anaphylaxis history and received a supervised "
+        "test dose of Cefazolin without adverse events [Doc: doc-allergy-01, Page 1]."
+    )
+    citations, is_abstention = verifier.verify(answer=answer, retrieved_chunks=chunks)
+
+    assert not is_abstention
+    assert len(citations) == 1
+    assert citations[0].verification_status == "supported"
+
+
+def test_unrelated_negation_in_other_sentence_does_not_flip_supported() -> None:
+    """Affirmative claim matching sentence 1 must stay supported when sentence 2 contains negation."""
+    verifier = CitationVerifier()
+    chunks = [
+        VectorSearchResult(
+            chunk_id="chk-multi-02",
+            document_id="doc-multi-02",
+            patient_id="pat-1",
+            page_number=2,
+            chunk_index=0,
+            content=(
+                "Laboratory testing confirmed serum creatinine 1.8 mg/dL on admission. "
+                "Patient denies tobacco or illicit drug use."
+            ),
+            raw_content=(
+                "Laboratory testing confirmed serum creatinine 1.8 mg/dL on admission. "
+                "Patient denies tobacco or illicit drug use."
+            ),
+            score=0.89,
+            doc_title="Labs_and_Social.pdf",
+            doc_type="lab_report",
+            doc_date="2024-04-16",
+        )
+    ]
+
+    answer = "Serum creatinine was 1.8 mg/dL on admission [Doc: doc-multi-02, Page 2]."
+    citations, is_abstention = verifier.verify(answer=answer, retrieved_chunks=chunks)
+
+    assert not is_abstention
+    assert len(citations) == 1
+    assert citations[0].verification_status == "supported"
+
+
+def test_without_adverse_events_still_flags_real_contradiction() -> None:
+    """Genuine contradiction claiming 'without adverse events' when source reports anaphylaxis must fail."""
+    verifier = CitationVerifier()
+    chunks = [
+        VectorSearchResult(
+            chunk_id="chk-allergy-02",
+            document_id="doc-allergy-02",
+            patient_id="pat-1",
+            page_number=1,
+            chunk_index=0,
+            content=(
+                "Patient received Cefazolin test dose and developed severe adverse events including hypotension."
+            ),
+            raw_content=(
+                "Patient received Cefazolin test dose and developed severe adverse events including hypotension."
+            ),
+            score=0.90,
+            doc_title="ED_Note.pdf",
+            doc_type="clinical_note",
+            doc_date="2024-04-17",
+        )
+    ]
+
+    answer = "Patient received Cefazolin test dose without adverse events [Doc: doc-allergy-02, Page 1]."
+    citations, is_abstention = verifier.verify(answer=answer, retrieved_chunks=chunks)
+
+    assert not is_abstention
+    assert len(citations) == 1
+    assert citations[0].verification_status == "unsupported"
+

@@ -41,6 +41,82 @@ NEGATION_REGEX = re.compile("|".join(NEGATION_PATTERNS), re.IGNORECASE)
 
 NUMERIC_TOKEN_REGEX = re.compile(r"\d+(?:\.\d+)?")
 
+_STOPWORDS = frozenset(
+    {
+        "a", "an", "the", "and", "or", "but", "if", "of", "to", "in", "on", "at",
+        "by", "for", "with", "from", "as", "is", "was", "are", "were", "be",
+        "been", "being", "has", "have", "had", "that", "this", "it", "its",
+        "any", "all", "into", "after", "before", "during", "while", "despite",
+    }
+)
+
+
+def _content_tokens(text: str) -> set[str]:
+    return {
+        tok
+        for tok in re.findall(r"[a-z0-9]+", text.lower())
+        if len(tok) > 1 and tok not in _STOPWORDS and not NEGATION_REGEX.fullmatch(tok)
+    }
+
+
+def _negated_window_tokens(text: str, window: int = 5) -> set[str]:
+    """Collect content tokens occurring near negation markers in a sentence."""
+    words = re.findall(r"[a-z0-9']+", text.lower())
+    tokens: set[str] = set()
+    for i, w in enumerate(words):
+        if NEGATION_REGEX.fullmatch(w):
+            start = max(0, i - 2)
+            end = min(len(words), i + window + 1)
+            for neighbor in words[start:end]:
+                if len(neighbor) > 1 and neighbor not in _STOPWORDS and not NEGATION_REGEX.fullmatch(neighbor):
+                    tokens.add(neighbor)
+    return tokens
+
+
+def _has_polarity_conflict(claim_text: str, chunk_sentences: list[str], fallback_passage: str) -> bool:
+    """
+    Detect meaningful polarity mismatches while avoiding false positives when negation
+    belongs to a different sentence/clause inside a multi-sentence chunk.
+    """
+    candidates = chunk_sentences if chunk_sentences else [fallback_passage]
+    claim_has_neg = bool(NEGATION_REGEX.search(claim_text))
+
+    if claim_has_neg:
+        neg_tokens = _negated_window_tokens(claim_text)
+        if not neg_tokens:
+            return False
+
+        # Find the chunk sentence most relevant to the negated clause itself
+        best_sent = max(candidates, key=lambda s: len(neg_tokens.intersection(_content_tokens(s))))
+        best_sent_overlap = len(neg_tokens.intersection(_content_tokens(best_sent)))
+
+        # If the negated clause does not map to any sentence in the chunk with meaningful overlap,
+        # avoid flagging an unrelated affirmative sentence as a contradiction.
+        if best_sent_overlap < 2:
+            return False
+
+        # Agreement: the matching sentence also expresses negation
+        if NEGATION_REGEX.search(best_sent):
+            return False
+
+        # Conflict: the negated claim clause directly matches an affirmative source sentence
+        return True
+
+    # Claim is affirmative: check whether the best-matching chunk sentence explicitly negates
+    # the same clinical tokens asserted by the claim.
+    claim_tokens = _content_tokens(claim_text)
+    if not claim_tokens:
+        return False
+
+    best_sent = max(candidates, key=lambda s: len(claim_tokens.intersection(_content_tokens(s))))
+    if not NEGATION_REGEX.search(best_sent):
+        return False
+
+    neg_tokens = _negated_window_tokens(best_sent)
+    # Conflict only when the negated portion of that source sentence shares >= 2 content tokens
+    # with the affirmative claim (prevents unrelated negation words from flipping support).
+    return len(claim_tokens.intersection(neg_tokens)) >= 2
+
 
 class CitationVerifier:
     """Parses citation markers and verifies them against retrieved source chunks."""
@@ -125,11 +201,12 @@ class CitationVerifier:
                         else (raw_content.split("\n")[0] if raw_content else best_chunk.content)
                     )[:200].strip()
 
-                    # Check polarity / negation conflict
-                    claim_has_neg = bool(NEGATION_REGEX.search(claim_text))
-                    target_passage = best_matching_sentence if best_matching_sentence else raw_content
-                    passage_has_neg = bool(NEGATION_REGEX.search(target_passage))
-                    polarity_conflict = (claim_has_neg != passage_has_neg)
+                    # Check polarity / negation conflict using clause-level alignment
+                    polarity_conflict = _has_polarity_conflict(
+                        claim_text=claim_text,
+                        chunk_sentences=sentences,
+                        fallback_passage=best_matching_sentence if best_matching_sentence else raw_content,
+                    )
 
                     # Check numeric and dosage consistency
                     claim_numbers = set(NUMERIC_TOKEN_REGEX.findall(claim_text))
