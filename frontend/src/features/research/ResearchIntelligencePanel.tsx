@@ -171,10 +171,11 @@ export const ResearchIntelligencePanel: React.FC = () => {
             type="button"
             onClick={fetchStudies}
             disabled={isLoading}
+            aria-label="Refresh research studies"
             className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer border border-slate-200"
             title="Refresh Studies"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -196,6 +197,7 @@ export const ResearchIntelligencePanel: React.FC = () => {
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
+                aria-label="Search research studies by title, DOI, PMID, or author"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search by title, DOI, PMID, or author..."
@@ -207,6 +209,7 @@ export const ResearchIntelligencePanel: React.FC = () => {
               <div className="flex items-center space-x-1.5">
                 <Filter className="w-3.5 h-3.5 text-slate-500" />
                 <select
+                  aria-label="Filter studies by design"
                   value={selectedDesign}
                   onChange={(e) => setSelectedDesign(e.target.value)}
                   className="bg-white border border-slate-200 text-slate-700 text-xs rounded-lg px-2 py-1 focus:outline-none focus:border-teal-500"
@@ -264,10 +267,19 @@ export const ResearchIntelligencePanel: React.FC = () => {
                   return (
                     <div
                       key={study.id}
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={isChecked}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          toggleSelectStudy(study.id);
+                        }
+                      }}
                       onClick={() => toggleSelectStudy(study.id)}
                       className={`rounded-xl p-3 border transition-all cursor-pointer ${
                         isChecked
-                          ? 'bg-teal-50/70 border-teal-400 shadow-sm'
+                          ? 'bg-teal-50/70 border-teal-400 shadow-xs'
                           : 'bg-white border-slate-200 hover:border-slate-300'
                       }`}
                     >
@@ -275,8 +287,10 @@ export const ResearchIntelligencePanel: React.FC = () => {
                         <input
                           type="checkbox"
                           checked={isChecked}
+                          aria-label={`Select study ${study.title}`}
                           onChange={() => {}}
-                          className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500 cursor-pointer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="mt-0.5 rounded border-slate-300 text-teal-700 focus:ring-teal-600 cursor-pointer"
                         />
                         <div className="flex-1 min-w-0">
                           <h4 className="text-xs font-semibold text-slate-900 leading-snug">

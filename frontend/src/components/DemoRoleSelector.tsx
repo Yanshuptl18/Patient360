@@ -240,7 +240,7 @@ export const DemoRoleSelector: React.FC<DemoRoleSelectorProps> = ({ onSuccess, o
                   e.stopPropagation();
                   handleSelectRole(role.key);
                 }}
-                className={`w-full py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center space-x-2 transition-all shadow-xs disabled:opacity-60 cursor-pointer ${role.buttonBg}`}
+                className={`w-full py-2.5 px-2.5 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all shadow-xs disabled:opacity-60 cursor-pointer whitespace-nowrap ${role.buttonBg}`}
               >
                 {isLoadingThis ? (
                   <>
@@ -255,7 +255,7 @@ export const DemoRoleSelector: React.FC<DemoRoleSelectorProps> = ({ onSuccess, o
                 ) : (
                   <>
                     <span>Continue as Demo User</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   </>
                 )}
               </button>

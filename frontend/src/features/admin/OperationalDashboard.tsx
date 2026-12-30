@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Patient, Document, AuditLogItem } from '../../types';
 import { useAuth } from '../auth/AuthContext';
+import { AlertBanner } from '../../components/ui';
 import { PatientList } from '../patients/PatientList';
 import { DocumentList } from '../documents/DocumentList';
 import { ClinicalTimelinePanel } from '../timeline/ClinicalTimelinePanel';
@@ -43,6 +44,7 @@ export const OperationalDashboard: React.FC = () => {
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [loadingAuditLogs, setLoadingAuditLogs] = useState<boolean>(false);
   const [auditSearchQuery, setAuditSearchQuery] = useState<string>('');
+  const [opsError, setOpsError] = useState<string | null>(null);
 
   const fetchCohort = useCallback(async () => {
     if (!token) return;
@@ -69,11 +71,12 @@ export const OperationalDashboard: React.FC = () => {
 
   const fetchFacilityDocuments = useCallback(async () => {
     setLoadingFacilityDocs(true);
+    setOpsError(null);
     try {
       const docs = await api.documents.list();
       setFacilityDocuments(docs);
-    } catch {
-      // Handled silently
+    } catch (err) {
+      setOpsError(err instanceof Error ? err.message : 'Unable to load facility documents.');
     } finally {
       setLoadingFacilityDocs(false);
     }
@@ -81,11 +84,12 @@ export const OperationalDashboard: React.FC = () => {
 
   const fetchAuditLogs = useCallback(async () => {
     setLoadingAuditLogs(true);
+    setOpsError(null);
     try {
       const logs = await api.audit.listLogs(100);
       setAuditLogs(logs);
-    } catch {
-      // Handled silently
+    } catch (err) {
+      setOpsError(err instanceof Error ? err.message : 'Unable to load security audit trail.');
     } finally {
       setLoadingAuditLogs(false);
     }
@@ -435,6 +439,7 @@ export const OperationalDashboard: React.FC = () => {
 
               <div className="flex items-center space-x-2">
                 <select
+                  aria-label="Filter documents by ingestion status"
                   value={ingestionFilter}
                   onChange={(e) => setIngestionFilter(e.target.value)}
                   className="text-xs px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-teal-500"
@@ -456,6 +461,12 @@ export const OperationalDashboard: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {opsError && activeView === 'ingestion' && (
+              <AlertBanner variant="error" onDismiss={() => setOpsError(null)}>
+                {opsError}
+              </AlertBanner>
+            )}
 
             {recoveryFeedback && (
               <div
@@ -577,40 +588,48 @@ export const OperationalDashboard: React.FC = () => {
       {/* 3. Audit View Mode */}
       {activeView === 'audit' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-          <div className="lg:col-span-1 h-[620px]">
+          <div className="lg:col-span-1 min-h-[560px]">
             <PatientList
               selectedPatientId={selectedPatient?.id || null}
               onSelectPatient={(p) => setSelectedPatient(p)}
             />
           </div>
 
-          <div className="lg:col-span-2 h-[620px] flex flex-col">
+          <div className="lg:col-span-2 min-h-[560px] flex flex-col">
             {selectedPatient ? (
               <div className="flex flex-col h-full">
-                <div className="flex items-center space-x-1 mb-3 bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0 w-fit">
+                <div
+                  role="tablist"
+                  aria-label="Audit patient sections"
+                  className="flex flex-wrap items-center gap-1 mb-3 bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0 w-fit max-w-full"
+                >
                   <button
                     type="button"
+                    role="tab"
+                    aria-selected={auditTab === 'documents'}
                     onClick={() => setAuditTab('documents')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
                       auditTab === 'documents'
-                        ? 'bg-white text-teal-700 shadow-sm'
+                        ? 'bg-white text-teal-800 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    <FileText className="w-3.5 h-3.5" />
+                    <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Audit Attached Records ({documents.length})</span>
                   </button>
 
                   <button
                     type="button"
+                    role="tab"
+                    aria-selected={auditTab === 'timeline'}
                     onClick={() => setAuditTab('timeline')}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
                       auditTab === 'timeline'
-                        ? 'bg-white text-teal-700 shadow-sm'
+                        ? 'bg-white text-teal-800 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    <Clock className="w-3.5 h-3.5" />
+                    <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Audit Medical History Timeline</span>
                   </button>
                 </div>
@@ -664,6 +683,7 @@ export const OperationalDashboard: React.FC = () => {
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
                   <input
                     type="text"
+                    aria-label="Search audit trail by action, IP, or user"
                     placeholder="Search action, IP, user..."
                     value={auditSearchQuery}
                     onChange={(e) => setAuditSearchQuery(e.target.value)}
@@ -681,6 +701,12 @@ export const OperationalDashboard: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {opsError && activeView === 'security' && (
+              <AlertBanner variant="error" onDismiss={() => setOpsError(null)}>
+                {opsError}
+              </AlertBanner>
+            )}
 
             {/* Audit Log Table */}
             <div className="overflow-x-auto rounded-xl border border-slate-200">

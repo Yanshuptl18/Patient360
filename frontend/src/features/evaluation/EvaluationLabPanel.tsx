@@ -337,7 +337,7 @@ export const EvaluationLabPanel: React.FC = () => {
         <section>
           <div className="flex items-center space-x-2 mb-3">
             <BarChart3 className="w-4 h-4 text-teal-700" />
-            <h3 className="text-sm font-semibold text-slate-900">Category Performance Breakdown (6 Clinical Domains)</h3>
+            <h3 className="text-sm font-semibold text-slate-900">Category Performance Breakdown</h3>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -389,30 +389,30 @@ export const EvaluationLabPanel: React.FC = () => {
             Clinical Retrieval Accuracy Comparison Across Search Methods
           </h3>
         </div>
-        <p className="text-xs text-slate-500 mb-4 leading-relaxed">
-          Comparing search efficacy across verified clinical case benchmarks:
+        <p className="text-xs text-slate-600 mb-4 leading-relaxed">
+          Measured on the 150-item offline synthetic benchmark (126 answerable queries, shared 163-chunk distractor pool, real FastEmbed ONNX embeddings):
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
           <div className="p-4 rounded-xl bg-white border border-teal-500/40 shadow-xs">
-            <div className="text-teal-800 font-semibold mb-1">Combined Search (Semantic + Keyword)</div>
-            <p className="text-[11px] text-slate-600">Blends contextual clinical understanding with exact medical terminology.</p>
-            <div className="mt-2 text-slate-800 font-mono text-[11px] font-medium">Recall: 100% • Clinical Accuracy: 100%</div>
-            <div className="text-[10px] text-emerald-700 mt-0.5 font-semibold">Recommended Clinical Standard</div>
+            <div className="text-teal-800 font-semibold mb-1">Hybrid (Dense + BM25 + RRF)</div>
+            <p className="text-[11px] text-slate-600">Blends contextual semantic vectors with exact medical terminology via RRF (k=60).</p>
+            <div className="mt-2 text-slate-800 font-mono text-[11px] font-medium">R@5: 98.41% • R@1: 91.27% • MRR: 0.943</div>
+            <div className="text-[10px] text-emerald-700 mt-0.5 font-semibold">Recommended Production Standard</div>
           </div>
 
           <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
-            <div className="text-slate-800 font-semibold mb-1">Semantic-Only Search</div>
+            <div className="text-slate-800 font-semibold mb-1">Semantic-Only (FastEmbed ONNX)</div>
             <p className="text-[11px] text-slate-600">Understands medical synonyms and broader disease concepts.</p>
-            <div className="mt-2 text-slate-700 font-mono text-[11px]">Recall: 98% • Rare Lab Code Gap</div>
-            <div className="text-[10px] text-amber-700 mt-0.5 font-semibold">May miss specific numeric lab values</div>
+            <div className="mt-2 text-slate-700 font-mono text-[11px]">R@5: 99.21% • R@1: 91.27% • MRR: 0.947</div>
+            <div className="text-[10px] text-amber-700 mt-0.5 font-semibold">Strong semantic recall; weaker exact code guarantee</div>
           </div>
 
           <div className="p-4 rounded-xl bg-white border border-slate-200 shadow-xs">
-            <div className="text-slate-800 font-semibold mb-1">Keyword-Only Search</div>
-            <p className="text-[11px] text-slate-600">Strict word-for-word matching across clinical documentation.</p>
-            <div className="mt-2 text-slate-700 font-mono text-[11px]">Recall: 92% • Misses clinical synonyms</div>
-            <div className="text-[10px] text-amber-700 mt-0.5 font-semibold">Requires verbatim terminology</div>
+            <div className="text-slate-800 font-semibold mb-1">Keyword-Only (Clinical BM25)</div>
+            <p className="text-[11px] text-slate-600">Exact clinical token matching across document chunks.</p>
+            <div className="mt-2 text-slate-700 font-mono text-[11px]">R@5: 93.65% • R@1: 75.40% • MRR: 0.832</div>
+            <div className="text-[10px] text-amber-700 mt-0.5 font-semibold">Fast lexical lookup; misses synonyms</div>
           </div>
         </div>
       </section>
@@ -423,7 +423,7 @@ export const EvaluationLabPanel: React.FC = () => {
           <div>
             <h3 className="text-sm font-semibold text-slate-900">Benchmark Item Execution Log</h3>
             <p className="text-xs text-slate-500">
-              Showing {filteredItems.length} of {currentRun?.item_results?.length || 50} verified test queries
+              Showing {filteredItems.length} of {currentRun?.item_results?.length || 0} evaluated test queries
             </p>
           </div>
 
@@ -432,6 +432,7 @@ export const EvaluationLabPanel: React.FC = () => {
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
+                aria-label="Filter benchmark queries"
                 placeholder="Filter queries..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -440,6 +441,7 @@ export const EvaluationLabPanel: React.FC = () => {
             </div>
 
             <select
+              aria-label="Filter benchmark items by category"
               value={selectedCategoryFilter}
               onChange={(e) => setSelectedCategoryFilter(e.target.value)}
               className="px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-300 text-xs text-slate-700 focus:outline-none focus:border-teal-500"
@@ -454,6 +456,7 @@ export const EvaluationLabPanel: React.FC = () => {
             </select>
 
             <select
+              aria-label="Filter benchmark items by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'all' | 'passed' | 'failed')}
               className="px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-300 text-xs text-slate-700 focus:outline-none focus:border-teal-500"
