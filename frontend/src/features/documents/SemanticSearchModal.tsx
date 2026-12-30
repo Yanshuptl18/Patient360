@@ -93,7 +93,7 @@ export const SemanticSearchModal: React.FC<SemanticSearchModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-fade-in">
-      <div className="relative w-full max-w-4xl max-h-[90vh] rounded-3xl bg-white border border-slate-200 shadow-xl p-6 flex flex-col overflow-hidden text-slate-900">
+      <div role="dialog" aria-modal="true" className="relative w-full max-w-4xl max-h-[90vh] rounded-2xl bg-white border border-slate-200 shadow-xl p-6 flex flex-col overflow-hidden text-slate-900">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-100 shrink-0">
           <div className="flex items-center space-x-3">
@@ -116,6 +116,7 @@ export const SemanticSearchModal: React.FC<SemanticSearchModalProps> = ({
 
           <button
             onClick={onClose}
+            aria-label="Close dialog"
             className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
           >
             <X className="w-5 h-5" />

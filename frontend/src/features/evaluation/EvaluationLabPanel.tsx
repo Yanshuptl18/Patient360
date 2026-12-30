@@ -125,49 +125,56 @@ export const EvaluationLabPanel: React.FC = () => {
               <span>Clinical Evidence Quality Lab</span>
             </div>
             <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-              Clinical Accuracy & Evidence Verification Laboratory
+              Clinical Accuracy &amp; Evidence Verification Laboratory
             </h2>
-            <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
-              Automated 50-item clinical benchmark evaluating Evidence Retrieval Completeness, Clinical Faithfulness, Citation Precision, and Abstention Safety across 6 medical specialties.
+            <p className="text-xs text-slate-600 mt-1 max-w-2xl leading-relaxed">
+              Synthetic clinical benchmark evaluating Evidence Retrieval (Recall@5, MRR), Faithfulness, Citation Precision, and Patient-Scoped Abstention across 16 clinical challenge categories. Offline runs use <span className="font-semibold text-slate-800">MockLLMProvider</span> and are kept separate from live Gemini cloud performance.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label htmlFor="eval-retrieval-mode" className="sr-only">
+              Select retrieval evaluation mode
+            </label>
             <select
+              id="eval-retrieval-mode"
               value={retrievalMode}
               onChange={(e) => setRetrievalMode(e.target.value as 'hybrid' | 'dense_only' | 'sparse_only')}
-              className="px-3 py-2 rounded-xl bg-white border border-slate-300 text-xs text-slate-700 focus:outline-none focus:border-teal-500 shadow-xs"
+              className="px-3 py-2 rounded-xl bg-white border border-slate-300 text-xs text-slate-700 font-medium focus:outline-none focus:border-teal-600 shadow-xs"
             >
-              <option value="hybrid">Mode: Combined Search (Semantic + Keyword)</option>
+              <option value="hybrid">Mode: Hybrid (Dense + BM25 + RRF)</option>
               <option value="dense_only">Mode: Semantic-Only Search</option>
-              <option value="sparse_only">Mode: Keyword-Only Search</option>
+              <option value="sparse_only">Mode: Keyword-Only Search (BM25)</option>
             </select>
 
             <button
+              type="button"
               onClick={handleTriggerRun}
               disabled={isRunning}
-              className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs flex items-center space-x-2 transition-all shadow-xs disabled:opacity-50 cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs flex items-center gap-2 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
             >
               {isRunning ? (
                 <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Evaluating 50 Cases...</span>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  <span>Evaluating Cases...</span>
                 </>
               ) : (
                 <>
-                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                   <span>Run Quality Assessment</span>
                 </>
               )}
             </button>
 
             <button
+              type="button"
               onClick={fetchRuns}
               disabled={isLoadingRuns}
+              aria-label="Refresh evaluation history"
               className="p-2 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200 transition-colors cursor-pointer"
               title="Refresh Historical Runs"
             >
-              <RotateCcw className={`w-3.5 h-3.5 ${isLoadingRuns ? 'animate-spin' : ''}`} />
+              <RotateCcw className={`w-3.5 h-3.5 ${isLoadingRuns ? 'animate-spin' : ''}`} aria-hidden="true" />
             </button>
           </div>
         </div>

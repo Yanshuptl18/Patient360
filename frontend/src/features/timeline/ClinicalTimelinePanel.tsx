@@ -178,7 +178,7 @@ export const ClinicalTimelinePanel: React.FC<ClinicalTimelinePanelProps> = ({
   });
 
   return (
-    <div className="rounded-3xl bg-white border border-slate-200 p-6 flex flex-col h-full overflow-hidden shadow-xs text-slate-900">
+    <div className="rounded-2xl bg-white border border-slate-200 p-6 flex flex-col h-full overflow-hidden shadow-xs text-slate-900">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 shrink-0">
         <div>
@@ -230,9 +230,11 @@ export const ClinicalTimelinePanel: React.FC<ClinicalTimelinePanelProps> = ({
             <button
               type="button"
               onClick={() => setExpandedContradictions(!expandedContradictions)}
-              className="p-1 rounded text-amber-800 hover:text-amber-950 transition-colors"
+              aria-expanded={expandedContradictions}
+              aria-label={expandedContradictions ? 'Collapse conflicting information alerts' : 'Expand conflicting information alerts'}
+              className="p-1.5 rounded-lg text-amber-800 hover:bg-amber-100 hover:text-amber-950 transition-colors cursor-pointer"
             >
-              {expandedContradictions ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              {expandedContradictions ? <ChevronUp className="w-4 h-4" aria-hidden="true" /> : <ChevronDown className="w-4 h-4" aria-hidden="true" />}
             </button>
           </div>
 

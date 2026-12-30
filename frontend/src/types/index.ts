@@ -466,10 +466,34 @@ export interface EvaluationTargetMetric {
 export interface EvaluationRun extends EvaluationRunSummary {
   summary_metrics: {
     mode: string;
+    evaluation_mode?: string;
     git_commit: string;
     total_items: number;
     passed_items: number;
+    errors_count?: number;
+    skipped_count?: number;
     pass_rate: number;
+    llm_provider?: string | null;
+    llm_model?: string | null;
+    metric_sources?: Record<string, string>;
+    retrieval_metrics?: {
+      evaluated_items: number;
+      recall_at_1: number | null;
+      recall_at_5: number | null;
+      mrr: number | null;
+      avg_retrieval_latency_ms: number;
+      p95_retrieval_latency_ms: number;
+    };
+    abstention_evaluation?: {
+      measured: boolean;
+      scope_mode: string;
+      evaluated_items: number;
+      strict_abstention_accuracy: number | null;
+      unscoped_shared_corpus_abstention_accuracy?: number | null;
+      documented_negation_cases?: string[];
+      answerable_false_abstention_count?: number;
+      cross_patient_leakage_count?: number;
+    };
     categories: Record<string, EvaluationCategorySummary>;
     targets: Record<string, EvaluationTargetMetric>;
   };

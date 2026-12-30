@@ -123,7 +123,7 @@ export const ClinicalAgentPanel: React.FC<ClinicalAgentPanelProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-white rounded-2xl border border-slate-200 p-5 shadow-sm overflow-hidden">
+    <div className="flex flex-col bg-white rounded-2xl border border-slate-200 p-5 shadow-card">
       {/* Header and Patient Context */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-200 gap-3 shrink-0">
         <div className="flex items-center space-x-3">
@@ -165,10 +165,10 @@ export const ClinicalAgentPanel: React.FC<ClinicalAgentPanelProps> = ({
         )}
       </div>
 
-      {/* Main Split Layout: Inquiry Launcher / Steps & Review */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-5 py-4 overflow-hidden">
+      {/* Main Split Layout: Inquiry Launcher / Steps & Review — avoids clipping on 1366x768 laptops */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-5 py-4">
         {/* Left Column: Launcher & Telemetry Steps */}
-        <div className="lg:col-span-5 flex flex-col h-full overflow-hidden space-y-4">
+        <div className="lg:col-span-5 flex flex-col space-y-4">
           {/* Query Launch Form */}
           <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 shrink-0">
             <div className="flex items-center justify-between mb-2">
@@ -268,9 +268,11 @@ export const ClinicalAgentPanel: React.FC<ClinicalAgentPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => toggleStep(step.step_index)}
-                          className="text-slate-400 hover:text-slate-600 transition-colors"
+                          aria-expanded={isExpanded}
+                          aria-label={`Toggle step ${step.step_index} details`}
+                          className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
                         >
-                          {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                          {isExpanded ? <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" /> : <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />}
                         </button>
                       </div>
 
@@ -307,7 +309,7 @@ export const ClinicalAgentPanel: React.FC<ClinicalAgentPanelProps> = ({
         </div>
 
         {/* Right Column: Status Banner, Draft Report, Review Gate */}
-        <div className="lg:col-span-7 flex flex-col h-full overflow-hidden space-y-4">
+        <div className="lg:col-span-7 flex flex-col space-y-4">
           {error && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center space-x-2 shrink-0">
               <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -316,7 +318,31 @@ export const ClinicalAgentPanel: React.FC<ClinicalAgentPanelProps> = ({
           )}
 
           {activeRun ? (
-            <div className="flex-1 flex flex-col min-h-0 bg-white rounded-xl border border-slate-200 p-4 overflow-hidden shadow-sm">
+            <div className="flex-1 flex flex-col min-h-0 bg-white rounded-xl border border-slate-200 p-4 shadow-card">
+              {/* Workflow Progress Strip */}
+              <div className="grid grid-cols-4 gap-1.5 pb-3 mb-3 border-b border-slate-100 text-[11px] font-medium" aria-label="Workflow progress">
+                {[
+                  { label: '1. Plan & Retrieve', done: activeRun.steps.length >= 1 },
+                  { label: '2. Contradictions', done: activeRun.steps.length >= 3 },
+                  { label: '3. Human Review', done: activeRun.status === 'completed' || activeRun.status === 'rejected', active: activeRun.status === 'awaiting_approval' },
+                  { label: '4. Finalized', done: activeRun.status === 'completed', rejected: activeRun.status === 'rejected' },
+                ].map((stage) => (
+                  <div
+                    key={stage.label}
+                    className={`px-2 py-1.5 rounded-lg border text-center truncate ${
+                      stage.rejected
+                        ? 'bg-rose-50 border-rose-200 text-rose-800'
+                        : stage.active
+                        ? 'bg-amber-50 border-amber-300 text-amber-900 font-semibold'
+                        : stage.done
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-slate-50 border-slate-200 text-slate-500'
+                    }`}
+                  >
+                    {stage.label}
+                  </div>
+                ))}
+              </div>
               {/* State Header with Meter */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2 shrink-0">
                 <div className="flex items-center space-x-2">

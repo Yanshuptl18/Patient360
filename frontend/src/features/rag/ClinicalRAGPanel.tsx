@@ -13,6 +13,7 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { CitationItem, RAGQueryResponse } from '../../types';
+import { AlertBanner, Button, EmptyState, Modal, Skeleton, useToast } from '../../components/ui';
 import { useAuth } from '../auth/AuthContext';
 import { PDFCitationViewerModal } from '../documents/PDFCitationViewerModal';
 import api from '../../services/api';
@@ -35,6 +36,7 @@ export const ClinicalRAGPanel: React.FC<ClinicalRAGPanelProps> = ({
   patientName,
 }) => {
   const { token } = useAuth();
+  const { showToast } = useToast();
   const [query, setQuery] = useState('');
   const [topK, setTopK] = useState(5);
   const [isLoading, setIsLoading] = useState(false);
@@ -97,8 +99,9 @@ export const ClinicalRAGPanel: React.FC<ClinicalRAGPanelProps> = ({
       });
       setFeedbackSubmitted(feedbackRating);
       setIsFeedbackOpen(false);
+      showToast('Thank you — quality feedback recorded.', 'success');
     } catch (err) {
-      console.warn('Could not record feedback:', err);
+      showToast(err instanceof Error ? err.message : 'Could not record feedback.', 'error');
     } finally {
       setIsSubmittingFeedback(false);
     }
@@ -129,7 +132,7 @@ export const ClinicalRAGPanel: React.FC<ClinicalRAGPanelProps> = ({
   };
 
   return (
-    <div className="rounded-3xl bg-white border border-slate-200 p-6 flex flex-col h-full overflow-hidden shadow-xs text-slate-900">
+    <div className="rounded-2xl bg-white border border-slate-200 p-6 flex flex-col h-full overflow-hidden shadow-xs text-slate-900">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 shrink-0">
         <div>
@@ -150,46 +153,53 @@ export const ClinicalRAGPanel: React.FC<ClinicalRAGPanelProps> = ({
       </div>
 
       {/* Query Form */}
-      <form onSubmit={handleSearch} className="mt-4 flex flex-col gap-2 shrink-0">
-        <div className="flex gap-2">
+      <form onSubmit={handleSearch} className="mt-4 flex flex-col gap-2.5 shrink-0">
+        <div className="flex flex-col sm:flex-row gap-2">
+          <label htmlFor="rag-query-input" className="sr-only">
+            Ask a clinical question about this patient&apos;s records
+          </label>
           <input
+            id="rag-query-input"
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Ask about this patient's findings, medications, procedures, or laboratory results..."
-            className="flex-1 px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-xs placeholder-slate-400 focus:outline-none focus:border-teal-600 focus:bg-white transition-colors"
+            placeholder="Ask about findings, medications, procedures, or lab results..."
+            className="flex-1 min-w-0 px-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-xs placeholder-slate-500 focus:outline-none focus:border-teal-600 focus:bg-white transition-colors"
           />
 
-          <div className="flex items-center space-x-1.5 px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
-            <span>Evidence Scope:</span>
-            <select
-              value={topK}
-              onChange={(e) => setTopK(parseInt(e.target.value, 10))}
-              className="bg-transparent text-slate-900 font-medium focus:outline-none"
-            >
-              <option value="3">3 Sources</option>
-              <option value="5">5 Sources</option>
-              <option value="10">10 Sources</option>
-            </select>
-          </div>
+          <div className="flex gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 px-3 py-2 sm:py-0 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+              <label htmlFor="rag-topk-select" className="whitespace-nowrap">Sources:</label>
+              <select
+                id="rag-topk-select"
+                value={topK}
+                onChange={(e) => setTopK(parseInt(e.target.value, 10))}
+                className="bg-transparent text-slate-900 font-semibold focus:outline-none cursor-pointer"
+              >
+                <option value="3">Top 3</option>
+                <option value="5">Top 5</option>
+                <option value="10">Top 10</option>
+              </select>
+            </div>
 
-          <button
-            type="submit"
-            disabled={isLoading || !query.trim()}
-            className="px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs shadow-xs disabled:opacity-50 flex items-center space-x-2 transition-all cursor-pointer"
-          >
-            {isLoading ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Searching Records...</span>
-              </>
-            ) : (
-              <>
-                <Send className="w-4 h-4" />
-                <span>Ask</span>
-              </>
-            )}
-          </button>
+            <button
+              type="submit"
+              disabled={isLoading || !query.trim()}
+              className="px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs shadow-xs disabled:opacity-50 flex items-center justify-center gap-2 transition-colors cursor-pointer flex-1 sm:flex-none"
+            >
+              {isLoading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span>Searching...</span>
+                </>
+              ) : (
+                <>
+                  <Send className="w-4 h-4" aria-hidden="true" />
+                  <span>Ask</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Suggestion Chips */}
@@ -211,23 +221,29 @@ export const ClinicalRAGPanel: React.FC<ClinicalRAGPanelProps> = ({
       {/* Main Output Container */}
       <div className="mt-4 flex-1 overflow-y-auto space-y-4 pr-1">
         {error && (
-          <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 flex items-center space-x-3 text-rose-800 text-xs">
-            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-            <span>{error}</span>
+          <AlertBanner variant="error" title="Inquiry failed" onDismiss={() => setError(null)}>
+            {error}
+          </AlertBanner>
+        )}
+
+        {isLoading && (
+          <div role="status" aria-live="polite" className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-teal-800">
+              <Loader2 className="w-4 h-4 animate-spin text-teal-700" aria-hidden="true" />
+              <span>Searching indexed records and verifying source citations...</span>
+            </div>
+            <Skeleton className="h-3.5 w-full" />
+            <Skeleton className="h-3.5 w-11/12" />
+            <Skeleton className="h-3.5 w-3/4" />
           </div>
         )}
 
         {!response && !isLoading && !error && (
-          <div className="py-16 text-center text-slate-500 flex flex-col items-center justify-center space-y-2">
-            <div className="w-12 h-12 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400">
-              <Sparkles className="w-6 h-6" />
-            </div>
-            <h3 className="text-xs font-bold text-slate-700">Medical Records Assistant Ready</h3>
-            <p className="text-[11px] text-slate-500 max-w-md">
-              Ask about clinical findings, diagnostic tests, or therapy plans. Every synthesized
-              statement is anchored with direct page numbers from the patient dossier.
-            </p>
-          </div>
+          <EmptyState
+            icon={<Sparkles className="w-6 h-6" />}
+            title="Medical Records Assistant Ready"
+            description="Ask about clinical findings, diagnostic tests, or therapy plans. Every synthesized statement is anchored with direct page numbers from the patient dossier."
+          />
         )}
 
         {response && (
@@ -269,26 +285,30 @@ export const ClinicalRAGPanel: React.FC<ClinicalRAGPanelProps> = ({
                   <div className="flex items-center space-x-3">
                     <span>Helpful answer?</span>
                     <button
+                      type="button"
                       onClick={() => submitFeedback('positive')}
                       disabled={feedbackSubmitted !== null}
-                      className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                      aria-label="Mark answer as helpful"
+                      className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                         feedbackSubmitted === 'positive'
                           ? 'bg-teal-100 text-teal-800'
-                          : 'hover:bg-slate-200 text-slate-500 hover:text-teal-700'
+                          : 'hover:bg-slate-200 text-slate-600 hover:text-teal-700'
                       }`}
                     >
-                      <ThumbsUp className="w-3.5 h-3.5" />
+                      <ThumbsUp className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                     <button
+                      type="button"
                       onClick={() => submitFeedback('negative')}
                       disabled={feedbackSubmitted !== null}
-                      className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                      aria-label="Mark answer as needing review"
+                      className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                         feedbackSubmitted === 'negative'
                           ? 'bg-rose-100 text-rose-800'
-                          : 'hover:bg-slate-200 text-slate-500 hover:text-rose-700'
+                          : 'hover:bg-slate-200 text-slate-600 hover:text-rose-700'
                       }`}
                     >
-                      <ThumbsDown className="w-3.5 h-3.5" />
+                      <ThumbsDown className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                     {feedbackSubmitted && (
                       <span className="text-teal-700 text-[10px] font-semibold">Feedback recorded</span>
@@ -397,63 +417,62 @@ export const ClinicalRAGPanel: React.FC<ClinicalRAGPanelProps> = ({
       </div>
 
       {/* Clinician Feedback Modal */}
-      {isFeedbackOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 p-5 space-y-3 shadow-xl text-slate-900">
-            <h3 className="text-sm font-bold text-slate-900">
-              Submit Quality Rating ({feedbackRating === 'positive' ? 'Helpful' : 'Needs Review'})
-            </h3>
-            <p className="text-xs text-slate-500">
-              Provide optional feedback on accuracy or documentation clarity to help improve clinical retrieval.
-            </p>
-
-            {feedbackRating === 'negative' && (
-              <div>
-                <label className="text-xs text-slate-700 font-medium block mb-1">Issue Category:</label>
-                <select
-                  value={feedbackIssue}
-                  onChange={(e) => setFeedbackIssue(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-teal-600"
-                >
-                  <option value="none">General Inaccuracy</option>
-                  <option value="incomplete_evidence">Incomplete Evidence</option>
-                  <option value="unsupported_claim">Unsupported Claim</option>
-                  <option value="conflicting_dates">Conflicting Event Dates</option>
-                </select>
-              </div>
-            )}
-
+      <Modal
+        isOpen={isFeedbackOpen}
+        onClose={() => setIsFeedbackOpen(false)}
+        title={`Submit Quality Rating (${feedbackRating === 'positive' ? 'Helpful' : 'Needs Review'})`}
+        subtitle="Provide optional feedback on accuracy or clarity to help improve clinical retrieval."
+        maxWidthClass="max-w-md"
+        closeLabel="Close feedback dialog"
+      >
+        <div className="space-y-3">
+          {feedbackRating === 'negative' && (
             <div>
-              <label className="text-xs text-slate-700 font-medium block mb-1">Comments (Optional):</label>
-              <textarea
-                value={feedbackComment}
-                onChange={(e) => setFeedbackComment(e.target.value)}
-                placeholder="Add optional notes for clinical review..."
-                rows={3}
-                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-teal-600"
-              />
+              <label htmlFor="rag-feedback-issue" className="text-xs text-slate-700 font-semibold block mb-1">
+                Issue Category
+              </label>
+              <select
+                id="rag-feedback-issue"
+                value={feedbackIssue}
+                onChange={(e) => setFeedbackIssue(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-teal-600"
+              >
+                <option value="none">General Inaccuracy</option>
+                <option value="incomplete_evidence">Incomplete Evidence</option>
+                <option value="unsupported_claim">Unsupported Claim</option>
+                <option value="conflicting_dates">Conflicting Event Dates</option>
+              </select>
             </div>
+          )}
 
-            <div className="flex items-center justify-end space-x-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsFeedbackOpen(false)}
-                className="px-3 py-1.5 rounded-lg text-xs text-slate-600 hover:bg-slate-100"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSendFeedback}
-                disabled={isSubmittingFeedback}
-                className="px-4 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white font-semibold text-xs transition-colors"
-              >
-                {isSubmittingFeedback ? 'Submitting...' : 'Submit Feedback'}
-              </button>
-            </div>
+          <div>
+            <label htmlFor="rag-feedback-comment" className="text-xs text-slate-700 font-semibold block mb-1">
+              Comments (Optional)
+            </label>
+            <textarea
+              id="rag-feedback-comment"
+              value={feedbackComment}
+              onChange={(e) => setFeedbackComment(e.target.value)}
+              placeholder="Add optional notes for clinical review..."
+              rows={3}
+              className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-teal-600"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+            <Button variant="secondary" onClick={() => setIsFeedbackOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              loading={isSubmittingFeedback}
+              onClick={handleSendFeedback}
+            >
+              {isSubmittingFeedback ? 'Submitting...' : 'Submit Feedback'}
+            </Button>
           </div>
         </div>
-      )}
+      </Modal>
 
       {/* PDF Citation Viewer Modal */}
       {selectedCitation && (

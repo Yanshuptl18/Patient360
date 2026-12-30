@@ -169,7 +169,7 @@ export const PDFCitationViewerModal: React.FC<PDFCitationViewerModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-fade-in">
-      <div className="relative w-full max-w-5xl h-[88vh] rounded-3xl bg-white border border-slate-200 shadow-xl p-6 flex flex-col overflow-hidden text-slate-900">
+      <div className="relative w-full max-w-5xl h-[88vh] rounded-2xl bg-white border border-slate-200 shadow-xl p-6 flex flex-col overflow-hidden text-slate-900">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-100 shrink-0">
           <div className="flex items-center space-x-3 overflow-hidden">

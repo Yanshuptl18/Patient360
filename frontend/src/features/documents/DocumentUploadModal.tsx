@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
-import { X, UploadCloud, FileText, AlertCircle } from 'lucide-react';
+import { UploadCloud, FileText } from 'lucide-react';
 import { Document, DocType } from '../../types';
+import { AlertBanner, Button, Modal } from '../../components/ui';
 import api from '../../services/api';
 
 interface DocumentUploadModalProps {
@@ -27,8 +28,6 @@ export const DocumentUploadModal: React.FC<DocumentUploadModalProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  if (!isOpen) return null;
 
   const handleFileSelection = (file: File) => {
     if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') {
@@ -80,173 +79,160 @@ export const DocumentUploadModal: React.FC<DocumentUploadModalProps> = ({
       onDocumentUploaded(created);
       onClose();
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError('An unexpected error occurred while uploading document.');
-      }
+      setError(err instanceof Error ? err.message : 'An unexpected error occurred while uploading document.');
     } finally {
       setIsUploading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-fade-in">
-      <div className="relative w-full max-w-lg rounded-3xl bg-white border border-slate-200 shadow-xl p-6 overflow-hidden text-slate-900">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-          <div className="flex items-center space-x-2.5">
-            <div className="p-2 rounded-xl bg-teal-50 text-teal-700 border border-teal-200">
-              <UploadCloud className="w-5 h-5" />
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Add Medical Document"
+      subtitle={
+        <>
+          Attaching to patient dossier: <span className="text-teal-800 font-semibold">{patientName}</span>
+        </>
+      }
+      icon={<UploadCloud className="w-5 h-5" />}
+      closeLabel="Close upload dialog"
+    >
+      {error && (
+        <AlertBanner variant="error" className="mb-3" onDismiss={() => setError(null)}>
+          {error}
+        </AlertBanner>
+      )}
+
+      <AlertBanner variant="warning" className="mb-4">
+        Uploads on this free demo are temporary and may be lost when the backend restarts or redeploys. Do not upload real patient information.
+      </AlertBanner>
+
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {/* Keyboard-accessible Dropzone */}
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label="Choose a PDF file to upload"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              fileInputRef.current?.click();
+            }
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={handleDrop}
+          onClick={() => fileInputRef.current?.click()}
+          className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition-colors ${
+            isDragging
+              ? 'border-teal-600 bg-teal-50/60'
+              : selectedFile
+              ? 'border-teal-400 bg-teal-50/30'
+              : 'border-slate-300 hover:border-teal-400 bg-slate-50'
+          }`}
+        >
+          <input
+            type="file"
+            ref={fileInputRef}
+            accept=".pdf,application/pdf"
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files && e.target.files[0]) {
+                handleFileSelection(e.target.files[0]);
+              }
+            }}
+          />
+
+          {selectedFile ? (
+            <div className="flex items-center justify-center gap-3">
+              <FileText className="w-8 h-8 text-teal-700 shrink-0" aria-hidden="true" />
+              <div className="text-left min-w-0">
+                <p className="text-xs font-bold text-slate-900 truncate">{selectedFile.name}</p>
+                <p className="text-xs text-slate-500">
+                  {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB • PDF Ready
+                </p>
+              </div>
             </div>
+          ) : (
             <div>
-              <h2 className="text-base font-bold text-slate-900">Add Medical Document</h2>
-              <p className="text-xs text-slate-500">
-                Attaching to patient dossier: <span className="text-teal-800 font-semibold">{patientName}</span>
+              <UploadCloud className="w-8 h-8 text-slate-500 mx-auto mb-2" aria-hidden="true" />
+              <p className="text-xs font-semibold text-slate-800">
+                Click to browse or drag and drop PDF file here
+              </p>
+              <p className="text-xs text-slate-500 mt-1">
+                Supported format: PDF up to 25 MB
               </p>
             </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          )}
         </div>
 
-        {error && (
-          <div className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center space-x-2">
-            <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        <div className="mt-4 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex items-start space-x-2">
-          <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-          <span>
-            Uploads on this free demo are temporary and may be lost when the backend restarts
-            or redeploys. Do not upload real patient information.
-          </span>
+        <div>
+          <label htmlFor="upload-doc-title" className="block text-xs font-semibold text-slate-700 mb-1">
+            Document Title
+          </label>
+          <input
+            id="upload-doc-title"
+            type="text"
+            required
+            placeholder="e.g. Oncology Consultation Summary 2024-03"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-900 text-xs focus:outline-none focus:border-teal-600"
+          />
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
-          {/* Dropzone */}
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
-            className={`border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition-colors ${
-              isDragging
-                ? 'border-teal-500 bg-teal-50/50'
-                : selectedFile
-                ? 'border-teal-300 bg-teal-50/20'
-                : 'border-slate-200 hover:border-slate-300 bg-slate-50'
-            }`}
-          >
-            <input
-              type="file"
-              ref={fileInputRef}
-              accept=".pdf,application/pdf"
-              className="hidden"
-              onChange={(e) => {
-                if (e.target.files && e.target.files[0]) {
-                  handleFileSelection(e.target.files[0]);
-                }
-              }}
-            />
-
-            {selectedFile ? (
-              <div className="flex items-center justify-center space-x-3">
-                <FileText className="w-8 h-8 text-teal-700 shrink-0" />
-                <div className="text-left">
-                  <p className="text-xs font-bold text-slate-900">{selectedFile.name}</p>
-                  <p className="text-[11px] text-slate-500">
-                    {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB • PDF Ready
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div>
-                <UploadCloud className="w-8 h-8 text-slate-400 mx-auto mb-2" />
-                <p className="text-xs font-semibold text-slate-700">
-                  Click to browse or drag and drop PDF file here
-                </p>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Supported format: PDF up to 25 MB
-                </p>
-              </div>
-            )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="upload-doc-type" className="block text-xs font-semibold text-slate-700 mb-1">
+              Document Category
+            </label>
+            <select
+              id="upload-doc-type"
+              value={docType}
+              onChange={(e) => setDocType(e.target.value as DocType)}
+              className="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-900 text-xs focus:outline-none focus:border-teal-600"
+            >
+              <option value="patient_record">Patient Record / Clinical Note</option>
+              <option value="lab_report">Laboratory Report</option>
+              <option value="discharge_summary">Discharge Summary</option>
+              <option value="research_paper">Research Paper</option>
+              <option value="clinical_guideline">Clinical Guideline</option>
+            </select>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Document Title</label>
+            <label htmlFor="upload-doc-date" className="block text-xs font-semibold text-slate-700 mb-1">
+              Document Date
+            </label>
             <input
-              type="text"
-              required
-              placeholder="e.g. Oncology Consultation Summary 2024-03"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              id="upload-doc-date"
+              type="date"
+              value={docDate}
+              onChange={(e) => setDocDate(e.target.value)}
               className="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-900 text-xs focus:outline-none focus:border-teal-600"
             />
           </div>
+        </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Document Category</label>
-              <select
-                value={docType}
-                onChange={(e) => setDocType(e.target.value as DocType)}
-                className="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-900 text-xs focus:outline-none focus:border-teal-600"
-              >
-                <option value="patient_record">Patient Record / Clinical Note</option>
-                <option value="lab_report">Laboratory Report</option>
-                <option value="discharge_summary">Discharge Summary</option>
-                <option value="research_paper">Research Paper</option>
-                <option value="clinical_guideline">Clinical Guideline</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Document Date</label>
-              <input
-                type="date"
-                value={docDate}
-                onChange={(e) => setDocDate(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-900 text-xs focus:outline-none focus:border-teal-600"
-              />
-            </div>
-          </div>
-
-          <div className="pt-3 flex items-center justify-end space-x-3 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isUploading}
-              className="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isUploading || !selectedFile}
-              className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-xs font-semibold shadow-xs transition-all flex items-center space-x-1.5"
-            >
-              {isUploading ? (
-                <span>Adding Document...</span>
-              ) : (
-                <>
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>Upload Document</span>
-                </>
-              )}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <div className="pt-4 flex items-center justify-end gap-2.5 border-t border-slate-100">
+          <Button variant="secondary" onClick={onClose} disabled={isUploading}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            loading={isUploading}
+            disabled={!selectedFile}
+            icon={<FileText className="w-3.5 h-3.5" />}
+          >
+            {isUploading ? 'Adding Document...' : 'Upload Document'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 };

@@ -3,6 +3,7 @@ import { Header } from './components/Header';
 import { HealthStatus } from './components/HealthStatus';
 import { AboutPage } from './components/AboutPage';
 import { DemoRoleSelector } from './components/DemoRoleSelector';
+import { AlertBanner, ToastProvider } from './components/ui';
 import { AuthProvider, useAuth } from './features/auth/AuthContext';
 import { LoginModal } from './features/auth/LoginModal';
 import { PatientList } from './features/patients/PatientList';
@@ -14,7 +15,7 @@ import { ResearchIntelligencePanel } from './features/research/ResearchIntellige
 import { EvaluationLabPanel } from './features/evaluation/EvaluationLabPanel';
 import { PatientPortal } from './features/patient/PatientPortal';
 import { OperationalDashboard } from './features/admin/OperationalDashboard';
-import { Patient, Document } from './types';
+import { Patient, Document, HealthResponse } from './types';
 import api from './services/api';
 import {
   FileText,
@@ -49,6 +50,9 @@ const MainContent: React.FC = () => {
   const [activePatientTab, setActivePatientTab] = useState<'documents' | 'rag' | 'timeline' | 'agents' | 'research' | 'evaluation'>('documents');
   const [nurseTab, setNurseTab] = useState<'summary' | 'documents' | 'timeline'>('summary');
   const [adminMode, setAdminMode] = useState<'workspace' | 'operations'>('workspace');
+  const [liveHealth, setLiveHealth] = useState<HealthResponse | null>(null);
+  const [healthStatus, setHealthStatus] = useState<string>('CHECKING');
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
   // Synchronize authorized patient and reset documents on user/role switch
   useEffect(() => {
@@ -83,8 +87,9 @@ const MainContent: React.FC = () => {
       try {
         const data = await api.documents.list(patientId);
         setDocuments(data);
-      } catch {
-        // Handled silently
+        setWorkspaceError(null);
+      } catch (err) {
+        setWorkspaceError(err instanceof Error ? err.message : 'Unable to load patient documents.');
       }
     },
     [token]
@@ -177,7 +182,7 @@ const MainContent: React.FC = () => {
         onOpenRoleSwitch={() => setIsLoginOpen(true)}
       />
 
-      <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full">
+      <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full min-w-0">
         {/* Render View: About Page */}
         {currentView === 'about' && (
           <AboutPage
@@ -262,52 +267,57 @@ const MainContent: React.FC = () => {
         {/* Render View: Main Workspace */}
         {currentView === 'workspace' && (
           <div className="space-y-6">
-            {/* Authenticated User Session Status Banner */}
+            {/* Compact Authenticated Session Context Bar */}
             {isAuthenticated && user && (
-              <div className="p-4 rounded-xl bg-white border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
-                <div className="flex items-start sm:items-center space-x-3.5">
-                  <div className="p-2.5 rounded-xl bg-teal-50 border border-teal-200 shrink-0">
+              <div className="px-4 py-3 rounded-2xl bg-white border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-card">
+                <div className="flex items-start sm:items-center gap-3 min-w-0">
+                  <div className="p-2 rounded-xl bg-teal-50 border border-teal-200 shrink-0" aria-hidden="true">
                     {getRoleIcon(user.role)}
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-bold text-slate-900">
-                        {user.full_name}
-                      </span>
-                      <span className="text-xs text-slate-500 font-mono">
-                        ({user.email})
+                        {getRoleTitle(user.role)} Workspace
                       </span>
                       {demoMode && (
-                        <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200">
-                          Role: {getRoleTitle(user.role)}
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200">
+                          Demo Persona
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500 mt-1 max-w-3xl">
+                    <p className="text-xs text-slate-500 mt-0.5 max-w-3xl leading-snug">
                       {getRolePermissionsDescription(user.role)}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-center space-x-2 shrink-0">
+                <div className="flex items-center gap-2 shrink-0 sm:hidden">
                   {demoMode && (
                     <button
+                      type="button"
                       onClick={() => setIsLoginOpen(true)}
-                      className="px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 text-xs font-medium flex items-center space-x-1.5 transition-all cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      <Users className="w-3.5 h-3.5" />
+                      <Users className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Switch Demo Role</span>
                     </button>
                   )}
                   <button
+                    type="button"
                     onClick={logout}
-                    className="px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-rose-50 hover:text-rose-700 text-slate-600 border border-slate-200 text-xs font-medium flex items-center space-x-1.5 transition-all cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-rose-50 hover:text-rose-700 text-slate-700 border border-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <LogOut className="w-3.5 h-3.5" />
+                    <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Sign Out</span>
                   </button>
                 </div>
               </div>
+            )}
+
+            {workspaceError && (
+              <AlertBanner variant="error" onDismiss={() => setWorkspaceError(null)}>
+                {workspaceError}
+              </AlertBanner>
             )}
 
             {/* Unauthenticated Landing Experience with 1-Click Demo Selector */}
@@ -407,43 +417,53 @@ const MainContent: React.FC = () => {
                       <div className="lg:col-span-2 min-h-[620px] flex flex-col">
                         {selectedPatient ? (
                           <div className="flex flex-col h-full">
-                            <div className="flex items-center space-x-1 mb-3 bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0 w-fit">
+                            <div
+                              role="tablist"
+                              aria-label="Care coordination sections"
+                              className="flex flex-wrap items-center gap-1 mb-3 bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0 w-fit max-w-full"
+                            >
                               <button
                                 type="button"
+                                role="tab"
+                                aria-selected={nurseTab === 'summary'}
                                 onClick={() => setNurseTab('summary')}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all cursor-pointer ${
+                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
                                   nurseTab === 'summary'
-                                    ? 'bg-white text-teal-700 shadow-sm'
+                                    ? 'bg-white text-teal-800 shadow-xs'
                                     : 'text-slate-600 hover:text-slate-900'
                                 }`}
                               >
-                                <HeartPulse className="w-3.5 h-3.5" />
-                                <span>Patient Summary & Alerts</span>
+                                <HeartPulse className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>Patient Summary &amp; Alerts</span>
                               </button>
 
                               <button
                                 type="button"
+                                role="tab"
+                                aria-selected={nurseTab === 'documents'}
                                 onClick={() => setNurseTab('documents')}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all cursor-pointer ${
+                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
                                   nurseTab === 'documents'
-                                    ? 'bg-white text-teal-700 shadow-sm'
+                                    ? 'bg-white text-teal-800 shadow-xs'
                                     : 'text-slate-600 hover:text-slate-900'
                                 }`}
                               >
-                                <FileText className="w-3.5 h-3.5" />
+                                <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>Attached Medical Records ({documents.length})</span>
                               </button>
 
                               <button
                                 type="button"
+                                role="tab"
+                                aria-selected={nurseTab === 'timeline'}
                                 onClick={() => setNurseTab('timeline')}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all cursor-pointer ${
+                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
                                   nurseTab === 'timeline'
-                                    ? 'bg-white text-teal-700 shadow-sm'
+                                    ? 'bg-white text-teal-800 shadow-xs'
                                     : 'text-slate-600 hover:text-slate-900'
                                 }`}
                               >
-                                <Clock className="w-3.5 h-3.5" />
+                                <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>Medical History Timeline</span>
                               </button>
                             </div>
@@ -467,14 +487,21 @@ const MainContent: React.FC = () => {
                                       </span>
                                     </div>
 
-                                    {/* Care Coordination Alerts */}
-                                    <div className="mt-3 p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
-                                      <div className="font-semibold flex items-center space-x-1.5 text-amber-800">
-                                        <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                        <span>Active Care Coordination Alerts</span>
+                                    {/* Care Coordination Alerts (Sample Demo Content) */}
+                                    <AlertBanner
+                                      variant="warning"
+                                      title="Sample Care Coordination Summary (Demo Content Only)"
+                                      className="mt-3"
+                                    >
+                                      The medications, allergies, and alerts below are illustrative sample entries for demonstration. Always verify actual clinical facts in Attached Medical Records and Medical History Timeline.
+                                    </AlertBanner>
+                                    <div className="mt-3 p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-amber-900 space-y-1">
+                                      <div className="font-semibold flex items-center gap-1.5 text-amber-900">
+                                        <AlertCircle className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
+                                        <span>Sample Triage Notes</span>
                                       </div>
-                                      <ul className="list-disc pl-5 space-y-0.5 text-amber-800 text-[11px]">
-                                        <li>Elevated BP documented during recent triage (142/88 mmHg). Repeat vital assessment scheduled.</li>
+                                      <ul className="list-disc pl-5 space-y-0.5 text-amber-900 text-xs">
+                                        <li>Elevated BP documented during sample triage (142/88 mmHg). Repeat vital assessment scheduled.</li>
                                         <li>Automated contradiction check active: cross-verifying medication doses across attached records.</li>
                                         <li>Discharge summary pending clinician reconciliation with home medication list.</li>
                                       </ul>
@@ -595,46 +622,53 @@ const MainContent: React.FC = () => {
                     </div>
                   ) : (
                   <section className="space-y-4">
-                    {/* System Admin Telemetry & Quick Mode Switch */}
+                    {/* System Admin Telemetry — wired to real HealthStatus probe */}
                     {user.role === 'admin' && (
-                      <div className="p-3.5 rounded-xl bg-slate-900 text-white flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs shadow-sm">
-                        <div className="flex flex-wrap items-center gap-4">
-                          <span className="font-semibold text-teal-400 flex items-center space-x-1.5">
-                            <Server className="w-4 h-4" />
+                      <div className="p-3.5 rounded-2xl bg-slate-900 text-white flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs shadow-card">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                          <span className="font-semibold text-teal-300 flex items-center gap-1.5">
+                            <Server className="w-4 h-4" aria-hidden="true" />
                             <span>System Admin Monitor</span>
                           </span>
-                          <span className="flex items-center space-x-1">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                            <span>Database: PostgreSQL (Ready)</span>
-                          </span>
-                          <span className="flex items-center space-x-1">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                            <span>Vector Store: Weaviate (Ready)</span>
-                          </span>
-                          <span className="flex items-center space-x-1">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                            <span>LLM: Gemini / FastEmbed (Ready)</span>
-                          </span>
-                          <span className="flex items-center space-x-1">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                            <span>Ingestion Pipeline: 0 Failures</span>
-                          </span>
+                          {[
+                            { label: 'Database', status: liveHealth?.components?.database?.status },
+                            { label: 'Weaviate', status: liveHealth?.components?.vector_store?.status },
+                            { label: 'Storage', status: liveHealth?.components?.storage?.status },
+                            { label: 'LLM', status: liveHealth?.components?.llm_provider?.status },
+                          ].map((item) => {
+                            const isUp = item.status === 'UP';
+                            const isChecking = !item.status && healthStatus === 'CHECKING';
+                            return (
+                              <span key={item.label} className="inline-flex items-center gap-1.5 text-slate-200">
+                                <span
+                                  aria-hidden="true"
+                                  className={`w-2 h-2 rounded-full ${
+                                    isUp ? 'bg-emerald-400' : isChecking ? 'bg-amber-300 animate-pulse' : 'bg-rose-400'
+                                  }`}
+                                />
+                                <span>
+                                  {item.label}: {isUp ? 'UP' : isChecking ? 'Checking' : 'DOWN'}
+                                </span>
+                              </span>
+                            );
+                          })}
                         </div>
 
                         <button
+                          type="button"
                           onClick={() => setAdminMode('operations')}
-                          className="px-3 py-1 rounded-lg bg-teal-500/20 hover:bg-teal-500/30 text-teal-300 border border-teal-500/30 font-semibold flex items-center space-x-1.5 transition-all cursor-pointer shrink-0"
+                          className="px-3 py-1.5 rounded-lg bg-teal-500/20 hover:bg-teal-500/30 text-teal-200 border border-teal-400/30 font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 w-fit"
                         >
-                          <LayoutDashboard className="w-3.5 h-3.5" />
+                          <LayoutDashboard className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Open Full Operational Suite</span>
                         </button>
                       </div>
                     )}
 
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between pb-3 border-b border-slate-200 gap-3">
-                      <div className="flex items-center space-x-2">
-                        <div className="p-1.5 rounded-lg bg-teal-50 text-teal-700 border border-teal-200">
-                          <FileText className="w-4 h-4" />
+                    <div className="flex flex-col gap-3 pb-3 border-b border-slate-200">
+                      <div className="flex items-center gap-2.5">
+                        <div className="p-2 rounded-xl bg-teal-50 text-teal-700 border border-teal-200 shrink-0">
+                          <FileText className="w-4 h-4" aria-hidden="true" />
                         </div>
                         <div>
                           <h2 className="text-base font-semibold text-slate-900">
@@ -648,84 +682,100 @@ const MainContent: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Top-Level Tab Navigation */}
-                      <div className="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0 overflow-x-auto max-w-full">
+                      {/* Top-Level Tab Navigation — wraps cleanly on 1366/1440px laptops */}
+                      <div
+                        role="tablist"
+                        aria-label="Clinical workspace sections"
+                        className="flex items-center flex-wrap gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 w-fit max-w-full"
+                      >
                         <button
                           type="button"
+                          role="tab"
+                          aria-selected={activePatientTab === 'documents'}
                           onClick={() => setActivePatientTab('documents')}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                             activePatientTab === 'documents'
-                              ? 'bg-white text-teal-700 shadow-sm'
+                              ? 'bg-white text-teal-800 shadow-xs'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          <FileText className="w-3.5 h-3.5" />
+                          <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Medical Documents ({documents.length})</span>
                         </button>
 
                         <button
                           type="button"
+                          role="tab"
+                          aria-selected={activePatientTab === 'rag'}
                           onClick={() => setActivePatientTab('rag')}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                             activePatientTab === 'rag'
-                              ? 'bg-white text-teal-700 shadow-sm'
+                              ? 'bg-white text-teal-800 shadow-xs'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          <MessageSquare className="w-3.5 h-3.5" />
+                          <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Ask About Records</span>
                         </button>
 
                         <button
                           type="button"
+                          role="tab"
+                          aria-selected={activePatientTab === 'timeline'}
                           onClick={() => setActivePatientTab('timeline')}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                             activePatientTab === 'timeline'
-                              ? 'bg-white text-teal-700 shadow-sm'
+                              ? 'bg-white text-teal-800 shadow-xs'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          <Clock className="w-3.5 h-3.5" />
+                          <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Medical History Timeline</span>
                         </button>
 
                         <button
                           type="button"
+                          role="tab"
+                          aria-selected={activePatientTab === 'agents'}
                           onClick={() => setActivePatientTab('agents')}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                             activePatientTab === 'agents'
-                              ? 'bg-white text-teal-700 shadow-sm'
+                              ? 'bg-white text-teal-800 shadow-xs'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          <FileSearch className="w-3.5 h-3.5" />
+                          <FileSearch className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Clinical Research Assistant</span>
                         </button>
 
                         <button
                           type="button"
+                          role="tab"
+                          aria-selected={activePatientTab === 'research'}
                           onClick={() => setActivePatientTab('research')}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                             activePatientTab === 'research'
-                              ? 'bg-white text-teal-700 shadow-sm'
+                              ? 'bg-white text-teal-800 shadow-xs'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          <BookOpen className="w-3.5 h-3.5" />
+                          <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Biomedical Studies</span>
                         </button>
 
                         {user.role === 'admin' && (
                           <button
                             type="button"
+                            role="tab"
+                            aria-selected={activePatientTab === 'evaluation'}
                             onClick={() => setActivePatientTab('evaluation')}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center space-x-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                               activePatientTab === 'evaluation'
-                                ? 'bg-white text-teal-700 shadow-sm'
+                                ? 'bg-white text-teal-800 shadow-xs'
                                 : 'text-slate-600 hover:text-slate-900'
                             }`}
                           >
-                            <Activity className="w-3.5 h-3.5" />
+                            <Activity className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>Quality Testing</span>
                           </button>
                         )}
@@ -796,7 +846,12 @@ const MainContent: React.FC = () => {
             )}
 
             {/* Service Status Component */}
-            <HealthStatus />
+            <HealthStatus
+              onHealthChange={(data, status) => {
+                setLiveHealth(data);
+                setHealthStatus(status);
+              }}
+            />
           </div>
         )}
       </main>
@@ -841,7 +896,9 @@ const MainContent: React.FC = () => {
 export const App: React.FC = () => {
   return (
     <AuthProvider>
-      <MainContent />
+      <ToastProvider>
+        <MainContent />
+      </ToastProvider>
     </AuthProvider>
   );
 };

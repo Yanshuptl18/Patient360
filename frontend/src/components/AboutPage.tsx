@@ -37,7 +37,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({
   return (
     <div className="space-y-16 py-4 animate-fade-in text-slate-900">
       {/* A. Hero Section */}
-      <section className="relative overflow-hidden rounded-3xl bg-white border border-slate-200 shadow-sm p-8 sm:p-12 lg:p-16">
+      <section className="relative overflow-hidden rounded-2xl bg-white border border-slate-200 shadow-sm p-8 sm:p-12 lg:p-16">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-7 space-y-6">
             <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-teal-50 border border-teal-200 text-teal-800 text-xs font-medium">
@@ -148,7 +148,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({
       </section>
 
       {/* B. The Problem */}
-      <section className="rounded-3xl bg-white border border-slate-200 p-8 sm:p-12 shadow-sm">
+      <section className="rounded-2xl bg-white border border-slate-200 p-8 sm:p-12 shadow-sm">
         <div className="max-w-3xl">
           <div className="text-xs uppercase font-bold tracking-wider text-teal-800 mb-2">
             The Healthcare Challenge
@@ -340,7 +340,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({
       </section>
 
       {/* D. How It Works (Simple 5-Step Visual Sequence) */}
-      <section className="rounded-3xl bg-white border border-slate-200 p-8 sm:p-12 shadow-sm">
+      <section className="rounded-2xl bg-white border border-slate-200 p-8 sm:p-12 shadow-sm">
         <div className="max-w-2xl mb-8">
           <div className="text-xs uppercase font-bold tracking-wider text-teal-800 mb-2">
             Workflow Architecture
@@ -418,7 +418,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({
 
       {/* E. Responsible Use & F. Privacy and Trust */}
       <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="p-6 sm:p-8 rounded-3xl bg-white border border-slate-200 shadow-sm">
+        <div className="p-6 sm:p-8 rounded-2xl bg-white border border-slate-200 shadow-sm">
           <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center mb-4">
             <ShieldCheck className="w-5 h-5" />
           </div>
@@ -437,7 +437,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({
           </div>
         </div>
 
-        <div className="p-6 sm:p-8 rounded-3xl bg-white border border-slate-200 shadow-sm">
+        <div className="p-6 sm:p-8 rounded-2xl bg-white border border-slate-200 shadow-sm">
           <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 border border-teal-200 flex items-center justify-center mb-4">
             <Lock className="w-5 h-5" />
           </div>
@@ -463,7 +463,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({
       </section>
 
       {/* G. Final Call to Action */}
-      <section className="rounded-3xl bg-teal-900 text-white p-8 sm:p-12 text-center shadow-md">
+      <section className="rounded-2xl bg-teal-900 text-white p-8 sm:p-12 text-center shadow-md">
         <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
           Ready to explore the clinical workspace?
         </h2>
