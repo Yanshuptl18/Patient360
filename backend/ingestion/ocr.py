@@ -9,10 +9,14 @@ import logging
 import os
 import re
 import shutil
+import subprocess
+import time
 from typing import Any
 
 import pymupdf
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+
+from backend.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -24,22 +28,11 @@ CRITICAL_MEDICAL_VALUE_REGEX = re.compile(
 )
 
 
-def is_tesseract_available() -> bool:
-    """Checks whether the Tesseract OCR executable is available on PATH or default locations."""
-    if shutil.which("tesseract"):
-        return True
-    common_paths = [
-        r"C:\Program Files\Tesseract-OCR\tesseract.exe",
-        r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
-        r"C:\Users\HP\tesseract\tesseract.exe",
-        "/usr/bin/tesseract",
-        "/usr/local/bin/tesseract",
-    ]
-    return any(os.path.exists(p) for p in common_paths)
-
-
 def get_tesseract_cmd() -> str | None:
-    """Returns absolute path to Tesseract binary if installed."""
+    """Returns absolute path to Tesseract binary if configured or installed."""
+    configured = settings.TESSERACT_CMD.strip()
+    if configured:
+        return configured if os.path.exists(configured) else None
     which_path = shutil.which("tesseract")
     if which_path:
         return which_path
@@ -54,6 +47,36 @@ def get_tesseract_cmd() -> str | None:
         if os.path.exists(p):
             return p
     return None
+
+
+def is_tesseract_available() -> bool:
+    """Checks whether the Tesseract OCR executable is available on configured path or PATH."""
+    return get_tesseract_cmd() is not None
+
+
+def get_ocr_health() -> tuple[bool, int, str]:
+    """Probes Tesseract binary availability and version safely."""
+    start = time.perf_counter()
+    cmd = get_tesseract_cmd()
+    if not cmd:
+        latency_ms = max(1, int((time.perf_counter() - start) * 1000))
+        return False, latency_ms, "Tesseract OCR binary is not installed; scanned image-only PDFs cannot be extracted."
+    try:
+        proc = subprocess.run(
+            [cmd, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        latency_ms = max(1, int((time.perf_counter() - start) * 1000))
+        if proc.returncode == 0:
+            first_line = (proc.stdout or proc.stderr).strip().splitlines()[0] if (proc.stdout or proc.stderr).strip() else "tesseract"
+            return True, latency_ms, f"Tesseract OCR ready ({first_line})"
+        return False, latency_ms, f"Tesseract OCR returned exit code {proc.returncode}"
+    except Exception as exc:
+        latency_ms = max(1, int((time.perf_counter() - start) * 1000))
+        return False, latency_ms, f"Tesseract OCR probe failed: {type(exc).__name__}"
 
 
 def is_page_scanned(page: pymupdf.Page, min_char_threshold: int = 50) -> bool:
@@ -103,20 +126,24 @@ def preprocess_scanned_image(image: Image.Image) -> Image.Image:
     return binary
 
 
-def extract_text_with_ocr(
+def extract_text_with_ocr_status(
     page: pymupdf.Page,
     page_number: int,
-) -> tuple[str, float, bool, list[dict[str, Any]]]:
+    timeout_seconds: int | None = None,
+) -> tuple[str, float, bool, list[dict[str, Any]], str]:
     """
-    Performs OCR on a scanned PDF page.
+    Performs OCR on a scanned PDF page with bounded timeout and explicit status.
     Returns:
-        (extracted_text, ocr_confidence, requires_human_verification, blocks)
+        (extracted_text, ocr_confidence, requires_human_verification, blocks, ocr_status)
+    where ocr_status is one of: "completed", "not_needed", "unavailable", "failed", "timeout".
     """
-    img = render_page_to_image(page, dpi=300)
-    preprocessed_img = preprocess_scanned_image(img)
-
     tess_path = get_tesseract_cmd()
+    ocr_status = "unavailable"
+    effective_timeout = timeout_seconds if timeout_seconds is not None else settings.OCR_TIMEOUT_SECONDS
+
     if tess_path:
+        img = render_page_to_image(page, dpi=300)
+        preprocessed_img = preprocess_scanned_image(img)
         try:
             import pytesseract  # type: ignore[import-untyped]
 
@@ -125,6 +152,7 @@ def extract_text_with_ocr(
                 preprocessed_img,
                 lang="eng",
                 output_type=pytesseract.Output.DICT,
+                timeout=effective_timeout,
             )
 
             words: list[str] = []
@@ -140,7 +168,6 @@ def extract_text_with_ocr(
                     norm_conf = conf / 100.0
                     confidences.append(norm_conf)
 
-                    # Check if word contains critical medical dosage or unit
                     if CRITICAL_MEDICAL_VALUE_REGEX.search(word):
                         critical_confidences.append(norm_conf)
 
@@ -158,30 +185,48 @@ def extract_text_with_ocr(
             full_text = " ".join(words).strip()
             avg_confidence = round(sum(confidences) / max(1, len(confidences)), 2)
 
-            # Flag human verification if any critical medical value has low confidence (< 75%)
             low_critical = any(c < 0.75 for c in critical_confidences)
             requires_human_verification = low_critical or (avg_confidence < 0.70)
 
-            return full_text, avg_confidence, requires_human_verification, blocks
+            return full_text, avg_confidence, requires_human_verification, blocks, "completed"
+        except RuntimeError as timeout_err:
+            if "timeout" in str(timeout_err).lower():
+                logger.warning("Tesseract OCR timed out after %ss on page %s", effective_timeout, page_number)
+                ocr_status = "timeout"
+            else:
+                logger.warning("Tesseract OCR runtime error on page %s: %s", page_number, timeout_err)
+                ocr_status = "failed"
         except Exception as ocr_err:
-            logger.warning(f"Tesseract OCR failed on page {page_number}: {ocr_err}")
+            logger.warning("Tesseract OCR failed on page %s: %s", page_number, ocr_err)
+            ocr_status = "failed"
 
-    # Tesseract is unavailable (or failed): never fabricate placeholder text or misleading confidence.
-    # Preserve any genuine embedded text layer on the page, but flag for human verification.
+    # Tesseract is unavailable, timed out, or failed: never fabricate placeholder text or confidence.
     raster_text = page.get_text("text").strip()
     if not raster_text:
         img_info = page.get_images()
         if len(img_info) == 0:
-            return "", 1.0, False, []
+            return "", 1.0, False, [], "not_needed"
         logger.warning(
-            "Tesseract OCR unavailable on scanned page %s (%s image layer(s)); "
-            "returning empty text with requires_human_verification=True.",
+            "OCR %s on scanned page %s (%s image layer(s)); returning empty text with requires_human_verification=True.",
+            ocr_status,
             page_number,
             len(img_info),
         )
-        return "", 0.0, True, []
+        return "", 0.0, True, [], ocr_status
 
-    return raster_text, 0.0, True, []
+    return raster_text, 0.0, True, [], ocr_status
+
+
+def extract_text_with_ocr(
+    page: pymupdf.Page,
+    page_number: int,
+    timeout_seconds: int | None = None,
+) -> tuple[str, float, bool, list[dict[str, Any]]]:
+    """Backward-compatible wrapper returning (text, confidence, requires_human_verification, blocks)."""
+    text, conf, req_human, blocks, _ = extract_text_with_ocr_status(
+        page, page_number, timeout_seconds=timeout_seconds
+    )
+    return text, conf, req_human, blocks
 
 
 def calculate_cer(reference: str, hypothesis: str) -> float:

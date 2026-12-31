@@ -105,14 +105,36 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: str = ""
 
     # Document Storage Configuration
-    STORAGE_MODE: Literal["persistent", "ephemeral"] = "ephemeral"
+    STORAGE_MODE: Literal["persistent", "ephemeral", "object_storage"] = "ephemeral"
     STORAGE_LOCAL_PATH: str = "/tmp/patient360_documents"
+    # S3-compatible object storage (Cloudflare R2 free tier, AWS S3, Backblaze B2, MinIO).
+    # When STORAGE_MODE="object_storage", all credentials below are required and the backend
+    # never falls back silently to local/ephemeral disk.
+    OBJECT_STORAGE_PROVIDER: Literal["r2", "s3", "b2", "minio", "custom"] = "r2"
+    OBJECT_STORAGE_ENDPOINT: str = ""
+    OBJECT_STORAGE_BUCKET: str = ""
+    OBJECT_STORAGE_REGION: str = "auto"
+    OBJECT_STORAGE_ACCESS_KEY_ID: str = ""
+    OBJECT_STORAGE_SECRET_ACCESS_KEY: str = ""
+    OBJECT_STORAGE_PREFIX: str = "documents"
+    OBJECT_STORAGE_TIMEOUT_SECONDS: float = Field(default=30.0, ge=1.0, le=120.0)
     # Ephemeral storage is never durable. A zero-cost demo may explicitly acknowledge that
     # (Render Free has no persistent disk) so readiness stays honest but does not fail the
     # service; curated demo documents are restored from the repository at startup.
     EPHEMERAL_STORAGE_ACKNOWLEDGED: bool = True
     MAX_UPLOAD_SIZE_MB: int = 25
     MAX_CONTEXT_TOKENS: int = 2000
+
+    # OCR Configuration
+    TESSERACT_CMD: str = ""
+    OCR_TIMEOUT_SECONDS: int = Field(default=30, ge=1, le=300)
+
+    # Database Startup Retry (bounded exponential backoff for Neon/Render cold starts)
+    DB_CONNECT_MAX_RETRIES: int = Field(default=3, ge=1, le=10)
+    DB_CONNECT_RETRY_BASE_SECONDS: float = Field(default=0.5, ge=0.05, le=10.0)
+
+    # Document Ingestion Timeout
+    INGESTION_TIMEOUT_SECONDS: int = Field(default=120, ge=5, le=1800)
 
     # Application-level abuse controls (in-memory, per process)
     RATE_LIMIT_ENABLED: bool = True
@@ -196,7 +218,26 @@ class Settings(BaseSettings):
                     )
             normalized_storage_path = self.STORAGE_LOCAL_PATH.replace("\\", "/")
             storage_parts = PurePosixPath(normalized_storage_path).parts
-            if self.STORAGE_MODE == "persistent":
+            if self.STORAGE_MODE == "object_storage":
+                if not self.OBJECT_STORAGE_ENDPOINT.strip():
+                    raise ValueError(
+                        "OBJECT_STORAGE_ENDPOINT must be configured when STORAGE_MODE=object_storage."
+                    )
+                parsed_ep = urlsplit(self.OBJECT_STORAGE_ENDPOINT.strip())
+                if parsed_ep.scheme != "https" or not parsed_ep.hostname:
+                    raise ValueError(
+                        "OBJECT_STORAGE_ENDPOINT must be a valid HTTPS URL in production mode."
+                    )
+                if not self.OBJECT_STORAGE_BUCKET.strip():
+                    raise ValueError(
+                        "OBJECT_STORAGE_BUCKET must be configured when STORAGE_MODE=object_storage."
+                    )
+                if not self.OBJECT_STORAGE_ACCESS_KEY_ID.strip() or not self.OBJECT_STORAGE_SECRET_ACCESS_KEY.strip():
+                    raise ValueError(
+                        "OBJECT_STORAGE_ACCESS_KEY_ID and OBJECT_STORAGE_SECRET_ACCESS_KEY must be "
+                        "configured when STORAGE_MODE=object_storage."
+                    )
+            elif self.STORAGE_MODE == "persistent":
                 if (
                     not PurePosixPath(normalized_storage_path).is_absolute()
                     or storage_parts[:3] != ("/", "var", "data")

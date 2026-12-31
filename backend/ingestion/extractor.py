@@ -7,7 +7,7 @@ from typing import Any
 import pymupdf
 
 from backend.core.exceptions import Patient360Exception
-from backend.ingestion.ocr import extract_text_with_ocr, is_page_scanned
+from backend.ingestion.ocr import extract_text_with_ocr_status, is_page_scanned
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +22,7 @@ class ExtractedPage:
     is_blank: bool = False
     is_ocr: bool = False
     ocr_confidence: float = 1.0
+    ocr_status: str = "not_needed"  # not_needed, completed, unavailable, failed, timeout
     requires_human_verification: bool = False
 
 
@@ -30,7 +31,7 @@ def extract_pages_from_pdf(pdf_bytes: bytes) -> list[ExtractedPage]:
     Extracts text page-by-page from raw PDF bytes using PyMuPDF.
     Preserves exact physical page numbers and block bounding boxes.
 
-    Raises Patient360Exception if document parsing fails or bytes are corrupt.
+    Raises Patient360Exception if document parsing fails, is encrypted, or bytes are corrupt.
     """
     if not pdf_bytes:
         raise Patient360Exception(
@@ -52,6 +53,13 @@ def extract_pages_from_pdf(pdf_bytes: bytes) -> list[ExtractedPage]:
     extracted_pages: list[ExtractedPage] = []
 
     try:
+        if getattr(doc, "is_encrypted", False):
+            raise Patient360Exception(
+                message="Password-protected or encrypted PDFs are not supported for automated ingestion.",
+                code="PDF_ENCRYPTED",
+                status_code=400,
+            )
+
         total_pages = len(doc)
         if total_pages == 0:
             raise Patient360Exception(
@@ -88,11 +96,14 @@ def extract_pages_from_pdf(pdf_bytes: bytes) -> list[ExtractedPage]:
             is_blank = len(full_page_text) < 5
             is_ocr = False
             ocr_conf = 1.0
+            ocr_status = "not_needed"
             req_human = False
 
             # Detect scanned pages containing image layers
             if is_page_scanned(page):
-                ocr_text, ocr_conf, req_human, ocr_blocks = extract_text_with_ocr(page, page_number)
+                ocr_text, ocr_conf, req_human, ocr_blocks, ocr_status = extract_text_with_ocr_status(
+                    page, page_number
+                )
                 is_ocr = True
                 if ocr_text:
                     full_page_text = ocr_text
@@ -108,6 +119,7 @@ def extract_pages_from_pdf(pdf_bytes: bytes) -> list[ExtractedPage]:
                     is_blank=is_blank,
                     is_ocr=is_ocr,
                     ocr_confidence=ocr_conf,
+                    ocr_status=ocr_status,
                     requires_human_verification=req_human,
                 )
             )

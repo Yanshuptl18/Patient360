@@ -209,3 +209,112 @@ def calculate_percentile(values: Sequence[float], percentile: float = 95.0) -> f
     d0 = sorted_values[int(f)] * (c - k)
     d1 = sorted_values[int(c)] * (k - f)
     return round(float(d0 + d1), 2)
+
+
+def calculate_precision_at_k(
+    retrieved_chunk_ids: Sequence[str],
+    golden_chunk_ids: Sequence[str],
+    k: int = 5,
+) -> float:
+    """Computes Precision@K: fraction of top-K retrieved chunks that belong to the golden set."""
+    if k <= 0 or not golden_chunk_ids:
+        return 0.0
+    top_k = list(retrieved_chunk_ids[:k])
+    if not top_k:
+        return 0.0
+    golden_set = set(golden_chunk_ids)
+    hits = sum(1 for cid in top_k if cid in golden_set)
+    return round(hits / len(top_k), 4)
+
+
+def calculate_ndcg_at_k(
+    retrieved_chunk_ids: Sequence[str],
+    golden_chunk_ids: Sequence[str],
+    k: int = 10,
+) -> float:
+    """Computes binary-relevance nDCG@K against the golden evidence chunk set."""
+    if k <= 0 or not golden_chunk_ids:
+        return 0.0
+    golden_set = set(golden_chunk_ids)
+    top_k = list(retrieved_chunk_ids[:k])
+    dcg = 0.0
+    for rank, cid in enumerate(top_k, start=1):
+        if cid in golden_set:
+            dcg += 1.0 / math.log2(rank + 1)
+    ideal_hits = min(k, len(golden_set))
+    idcg = sum(1.0 / math.log2(rank + 1) for rank in range(1, ideal_hits + 1))
+    if idcg == 0.0:
+        return 0.0
+    return round(dcg / idcg, 4)
+
+
+def calculate_citation_coverage(
+    citations: Sequence[dict[str, Any]],
+    golden_doc_ids: Sequence[str],
+) -> float:
+    """Alias for document-level citation recall/coverage."""
+    return calculate_citation_recall(citations, golden_doc_ids)
+
+
+def calculate_answer_relevance(query: str, answer_text: str, *, is_abstention: bool = False) -> float:
+    """
+    Deterministic lexical/concept relevance heuristic comparing query content tokens to answer.
+    Explicitly NOT a substitute for clinical expert validation.
+    """
+    if is_abstention:
+        return 1.0
+    stop = {
+        "what", "which", "when", "where", "who", "whom", "whose", "does", "did", "was", "were",
+        "are", "is", "the", "and", "for", "from", "with", "that", "this", "into", "about", "how",
+        "report", "reported", "case", "patient", "study", "document", "according", "described",
+    }
+    q_tokens = {
+        tok for tok in re.findall(r"[a-zA-Z0-9]+", query.lower()) if len(tok) >= 3 and tok not in stop
+    }
+    if not q_tokens:
+        return 1.0
+    a_lower = answer_text.lower()
+    hits = sum(1 for tok in q_tokens if tok in a_lower)
+    return round(hits / len(q_tokens), 4)
+
+
+def calculate_completeness(answer_text: str, expected_keywords: Sequence[str]) -> float:
+    """Deterministic fraction of expected factual terms present in the generated answer."""
+    cleaned = [kw.strip().lower() for kw in expected_keywords if kw and kw.strip()]
+    if not cleaned:
+        return 1.0
+    a_lower = answer_text.lower()
+    hits = sum(1 for kw in cleaned if kw in a_lower)
+    return round(hits / len(cleaned), 4)
+
+
+def calculate_abstention_metrics(
+    outcomes: Sequence[tuple[bool, bool]],
+) -> dict[str, Any]:
+    """
+    Calculates full abstention confusion matrix metrics from (should_abstain, did_abstain) tuples.
+    Returns exact counts alongside precision, recall, false-answer rate, false-abstention rate,
+    and answerable-query coverage.
+    """
+    true_abstentions = sum(1 for exp, got in outcomes if exp and got)
+    false_answers = sum(1 for exp, got in outcomes if exp and not got)
+    false_abstentions = sum(1 for exp, got in outcomes if not exp and got)
+    true_answers = sum(1 for exp, got in outcomes if not exp and not got)
+
+    predicted_abstain = true_abstentions + false_abstentions
+    actual_unanswerable = true_abstentions + false_answers
+    actual_answerable = true_answers + false_abstentions
+
+    return {
+        "true_abstentions": true_abstentions,
+        "false_answers": false_answers,
+        "false_abstentions": false_abstentions,
+        "true_answers": true_answers,
+        "actual_unanswerable": actual_unanswerable,
+        "actual_answerable": actual_answerable,
+        "abstention_precision": round(true_abstentions / predicted_abstain, 4) if predicted_abstain else None,
+        "abstention_recall": round(true_abstentions / actual_unanswerable, 4) if actual_unanswerable else None,
+        "false_answer_rate": round(false_answers / actual_unanswerable, 4) if actual_unanswerable else None,
+        "false_abstention_rate": round(false_abstentions / actual_answerable, 4) if actual_answerable else None,
+        "answerable_query_coverage": round(true_answers / actual_answerable, 4) if actual_answerable else None,
+    }

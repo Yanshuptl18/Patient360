@@ -3,14 +3,16 @@
 import hashlib
 import logging
 import threading
+import time
 import uuid
 
 from sqlalchemy.orm import Session
 
 from backend.audit.service import log_audit_event
+from backend.core.config import settings
 from backend.core.exceptions import Patient360Exception
 from backend.documents.service import ensure_document_write_access, get_document
-from backend.documents.storage import DocumentStorageBackend
+from backend.documents.storage import DocumentStorageBackend, verify_file_integrity
 from backend.ingestion.chunker import SemanticChunker
 from backend.ingestion.extractor import extract_pages_from_pdf
 from backend.ingestion.normalizer import normalize_clinical_text
@@ -108,11 +110,45 @@ def _ingest_document_locked(
     db.refresh(doc)
 
     try:
-        # 2. Read physical PDF binary
-        pdf_bytes = storage.read_file(doc.file_path)
+        started_at = time.monotonic()
+        timeout_seconds = settings.INGESTION_TIMEOUT_SECONDS
 
-        # 3. Extract pages with PyMuPDF
+        def _check_timeout(stage: str) -> None:
+            if (time.monotonic() - started_at) > timeout_seconds:
+                raise TimeoutError(
+                    f"Ingestion exceeded timeout of {timeout_seconds}s during {stage}."
+                )
+
+        # 2. Read physical PDF binary & verify stored integrity checksum
+        pdf_bytes = storage.read_file(doc.file_path)
+        if doc.file_hash_sha256 and not verify_file_integrity(pdf_bytes, doc.file_hash_sha256):
+            raise Patient360Exception(
+                message="Stored document binary failed SHA-256 integrity verification.",
+                code="CHECKSUM_MISMATCH",
+                status_code=500,
+            )
+        _check_timeout("storage_read")
+
+        # 3. Extract pages with PyMuPDF (and OCR for scanned pages when available)
         pages = extract_pages_from_pdf(pdf_bytes)
+        _check_timeout("page_extraction")
+
+        # Fail honestly rather than marking image-only PDFs as completed with zero extracted text.
+        non_empty_pages = [p for p in pages if p.text and p.text.strip()]
+        ocr_blocked_pages = [
+            p for p in pages if p.is_ocr and p.ocr_status in {"unavailable", "failed", "timeout"}
+        ]
+        if not non_empty_pages and ocr_blocked_pages:
+            statuses = sorted({p.ocr_status for p in ocr_blocked_pages})
+            status_label = ", ".join(statuses)
+            raise Patient360Exception(
+                message=(
+                    f"Scanned image-only PDF could not be extracted because OCR status was: {status_label}. "
+                    "Install/enable Tesseract OCR or upload a searchable text PDF."
+                ),
+                code="OCR_UNAVAILABLE" if "unavailable" in statuses else "OCR_FAILED",
+                status_code=422,
+            )
 
         # 4. Normalize clinical text for each page
         for page in pages:
@@ -128,6 +164,7 @@ def _ingest_document_locked(
             doc_type=doc.doc_type,
             patient_id=doc.patient_id,
         )
+        _check_timeout("chunking")
 
         # 6. Idempotently clear existing chunks for this document in SQL, Vector Store, and BM25 Index
         doc.ingestion_status = "indexing"

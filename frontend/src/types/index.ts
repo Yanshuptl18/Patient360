@@ -46,6 +46,7 @@ export interface ComponentHealth {
   status: 'UP' | 'DOWN';
   latency_ms: number;
   message: string;
+  availability?: 'available' | 'degraded' | 'unavailable' | 'not_configured';
 }
 
 export interface HealthResponse {
@@ -55,10 +56,13 @@ export interface HealthResponse {
   uptime_seconds: number;
   timestamp: string;
   components: {
+    api?: ComponentHealth;
     database: ComponentHealth;
     vector_store: ComponentHealth;
     storage: ComponentHealth;
+    ocr?: ComponentHealth;
     llm_provider?: ComponentHealth;
+    ingestion_queue?: ComponentHealth;
   };
 }
 
@@ -512,6 +516,99 @@ export interface AuditLogItem {
   status: string;
   details_json?: string | null;
   created_at: string;
+}
+
+export type CorpusTier = 'synthetic' | 'public_research' | 'private_clinical';
+
+export interface AutomatedMetricEntry {
+  value: number | null;
+  numerator?: number;
+  denominator: number;
+}
+
+export interface AutomatedModeResult {
+  mode: string;
+  embed_model: string;
+  llm_provider: string;
+  evaluated_cases: number;
+  answerable_cases: number;
+  skipped_cases: Array<{ case_id: string; reason: string }>;
+  failed_cases: Array<{ case_id: string; reason: string }>;
+  retrieval: {
+    recall_at_1: AutomatedMetricEntry;
+    recall_at_5: AutomatedMetricEntry;
+    recall_at_10: AutomatedMetricEntry;
+    precision_at_5: AutomatedMetricEntry;
+    mrr: AutomatedMetricEntry;
+    ndcg_at_10: AutomatedMetricEntry;
+  };
+  answer_quality: {
+    faithfulness: number | null;
+    relevance: number | null;
+    completeness: number | null;
+    citation_precision: number | null;
+    citation_coverage: number | null;
+    unsupported_claim_rate: number | null;
+    method: string;
+    note?: string;
+  };
+  abstention: {
+    true_abstentions: number;
+    false_answers: number;
+    false_abstentions: number;
+    true_answers: number;
+    actual_unanswerable: number;
+    actual_answerable: number;
+    abstention_precision: number | null;
+    abstention_recall: number | null;
+    false_answer_rate: number | null;
+    false_abstention_rate: number | null;
+    answerable_query_coverage: number | null;
+  };
+  latency_ms: {
+    retrieval_p50: number;
+    retrieval_p95: number;
+    e2e_p50: number;
+    e2e_p95: number;
+  };
+}
+
+export interface AutomatedEvaluationReport {
+  run_id: string;
+  timestamp: string;
+  git_commit: string;
+  dataset_name: string;
+  corpus_tier: CorpusTier;
+  manifest_version: string;
+  corpus_hash: string;
+  dataset_version: string;
+  evaluator_version: string;
+  prompt_version: string;
+  embedding_model: string;
+  random_seed: number;
+  split_evaluated: string;
+  leakage_audit: {
+    train_docs: number;
+    dev_docs: number;
+    eval_docs: number;
+    cross_split_doc_overlap: number;
+    cross_split_checksum_overlap: number;
+    cross_split_section_overlap: number;
+    duplicates_removed: number;
+  };
+  document_count: number;
+  chunk_count: number;
+  generation_stats: {
+    generated_raw: number;
+    rejected_validation: number;
+    duplicates_removed: number;
+    final_cases: number;
+    metadata_grounded_count: number;
+    document_grounded_count: number;
+    abstention_cases_count: number;
+  };
+  provenance_count: number;
+  modes: AutomatedModeResult[];
 }
 
 

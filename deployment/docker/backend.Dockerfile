@@ -27,6 +27,7 @@ FROM python:3.11-slim AS runner
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr \
     tesseract-ocr-eng \
+    && tesseract --version \
     && rm -rf /var/lib/apt/lists/*
 
 # Security: Create unprivileged application user
@@ -43,13 +44,17 @@ ENV PATH="/home/appuser/.local/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     ENVIRONMENT=production \
-    HF_HUB_DISABLE_XET=1
+    HF_HUB_DISABLE_XET=1 \
+    TESSERACT_CMD=/usr/bin/tesseract
 
-# Copy application source code and Alembic migration metadata
+# Copy application source code, Alembic migration metadata, and curated demo assets
 COPY --chown=appuser:appgroup backend /app/backend
 COPY --chown=appuser:appgroup alembic /app/alembic
 COPY --chown=appuser:appgroup alembic.ini /app/alembic.ini
 COPY --chown=appuser:appgroup pyproject.toml /app/pyproject.toml
+COPY --chown=appuser:appgroup demo_data /app/demo_data
+COPY --chown=appuser:appgroup evaluation_data /app/evaluation_data
+COPY --chown=appuser:appgroup evaluation_reports /app/evaluation_reports
 
 # Prepare writable storage directory for uploaded documents
 RUN mkdir -p /app/storage/documents /tmp/patient360_documents && \

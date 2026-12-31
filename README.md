@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/Neon-PostgreSQL-00E599?style=flat-square" alt="Neon PostgreSQL">
 </p>
 
-> **Demo Only:** Uses **fake (synthetic) patient records** (`SYNTH-10001` to `SYNTH-10004`). Not for real patients or medical decisions.
+> **Research & Portfolio Disclaimer:** Patient360 is a research and portfolio demonstration platform. It uses **synthetic patient records** (`SYNTH-10001` to `SYNTH-10004`) for app workflows and **license-verified CC-BY PubMed Central Open Access** literature for separate RAG evaluation. It is **not** clinically validated, approved, or certified as a medical device, and must not be used for real patient care or medical decisions.
 
 ---
 
@@ -32,8 +32,10 @@
 
 ## What It Does
 
-- **PDF Records:** Upload, view, download, and delete patient PDFs (up to 25 MB) with duplicate detection.
+- **PDF Records:** Upload, view, download, and delete patient PDFs (up to 25 MB) with duplicate detection, SHA-256 integrity checks, and provider-independent durable storage (`LocalStorageProvider` or S3/R2-compatible `ObjectStorageProvider`).
 - **Cited AI Answers:** Searches PDFs using **Weaviate vector search + BM25 + RRF (`k=60`)**. Every answer links back to exact `[Doc, Page]` sources or says there is not enough evidence.
+- **Automated Leakage-Controlled Evaluation:** Evaluates separated **Synthetic** and **Public Real-World (PMC OA CC-BY)** corpora with zero manual labeling via `python -m backend.evaluation.run`, reporting `R@1/5/10`, `P@5`, `MRR`, `nDCG@10`, faithfulness, citation metrics, abstention confusion metrics, and P50/P95 latency.
+- **OCR Hardening:** Supports `tesseract-ocr` (bundled in `deployment/docker/backend.Dockerfile`) with timeout bounds, encrypted PDF detection, and honest failure reporting when Tesseract is absent.
 - **Timeline & Conflicts:** Lists events in date order and flags mismatches (like allergy vs. medication conflicts).
 - **Human-Checked Research Agent:** Runs a bounded LangGraph workflow that pauses for clinician approval before finishing.
 - **Trial Comparison:** Extracts key study details (`FLAURA`, `EMPEROR-Reduced`, `DAPA-CKD`) into a side-by-side table with Markdown export.

@@ -50,41 +50,59 @@ def _create_robust_engine() -> Engine:
         engine_kwargs["pool_recycle"] = 300
         engine_kwargs["pool_timeout"] = 10
 
-    try:
-        eng = create_engine(db_url, **engine_kwargs)
-        with eng.connect() as conn:
-            conn.execute(text("SELECT 1"))
-        return eng
-    except Exception as err:
-        if settings.is_production:
-            logger.error("Production database connection failed; refusing an ephemeral fallback database.")
-            raise RuntimeError("Production PostgreSQL connection failed; application startup is blocked.") from err
-        if not (settings.is_testing or settings.ALLOW_DEV_FALLBACKS):
-            logger.error(
-                "Configured database connection failed and ALLOW_DEV_FALLBACKS is false; "
-                "refusing silent SQLite fallback."
-            )
-            raise RuntimeError("Configured database connection failed; application startup is blocked.") from err
+    max_retries = 1 if db_url.startswith("sqlite") else max(1, settings.DB_CONNECT_MAX_RETRIES)
+    base_delay = max(0.05, settings.DB_CONNECT_RETRY_BASE_SECONDS)
+    last_err: Exception | None = None
 
-        from backend.audit.sanitizer import sanitize_text
-
-        safe_target = db_url.split("@")[-1] if "@" in db_url else db_url
-        safe_err = sanitize_text(str(err))
-        logger.warning(
-            f"Configured database ({safe_target}) initialization failed: {safe_err}. "
-            "Engaging writeable local SQLite fallback."
-        )
-        fallback_path = Path(tempfile.gettempdir()) / "patient360_runtime.db"
+    for attempt in range(1, max_retries + 1):
         try:
-            fallback_url = f"sqlite:///{fallback_path.as_posix()}"
-            eng = create_engine(fallback_url, connect_args={"check_same_thread": False})
+            eng = create_engine(db_url, **engine_kwargs)
             with eng.connect() as conn:
                 conn.execute(text("SELECT 1"))
-            logger.info(f"Connected to fallback database at {fallback_url}")
             return eng
-        except Exception as fallback_err:
-            logger.error(f"Fallback SQLite failed ({fallback_err}), using in-memory SQLite.")
-            return create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+        except Exception as err:
+            last_err = err
+            if attempt < max_retries:
+                sleep_seconds = min(5.0, base_delay * (2 ** (attempt - 1)))
+                logger.warning(
+                    "Database connection attempt %d/%d failed (%s); retrying in %.2fs.",
+                    attempt,
+                    max_retries,
+                    type(err).__name__,
+                    sleep_seconds,
+                )
+                time.sleep(sleep_seconds)
+
+    conn_err = last_err or RuntimeError("Database connection failed.")
+    if settings.is_production:
+        logger.error("Production database connection failed after %d attempt(s); refusing fallback.", max_retries)
+        raise RuntimeError("Production PostgreSQL connection failed; application startup is blocked.") from conn_err
+    if not (settings.is_testing or settings.ALLOW_DEV_FALLBACKS):
+        logger.error(
+            "Configured database connection failed and ALLOW_DEV_FALLBACKS is false; "
+            "refusing silent SQLite fallback."
+        )
+        raise RuntimeError("Configured database connection failed; application startup is blocked.") from conn_err
+
+    from backend.audit.sanitizer import sanitize_text
+
+    safe_target = db_url.split("@")[-1] if "@" in db_url else db_url
+    safe_err = sanitize_text(str(conn_err))
+    logger.warning(
+        f"Configured database ({safe_target}) initialization failed: {safe_err}. "
+        "Engaging writeable local SQLite fallback."
+    )
+    fallback_path = Path(tempfile.gettempdir()) / "patient360_runtime.db"
+    try:
+        fallback_url = f"sqlite:///{fallback_path.as_posix()}"
+        eng = create_engine(fallback_url, connect_args={"check_same_thread": False})
+        with eng.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        logger.info(f"Connected to fallback database at {fallback_url}")
+        return eng
+    except Exception as fallback_err:
+        logger.error(f"Fallback SQLite failed ({fallback_err}), using in-memory SQLite.")
+        return create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
 
 
 engine = _create_robust_engine()

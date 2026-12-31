@@ -20,6 +20,7 @@ class ComponentHealth(BaseModel):
     status: str
     latency_ms: int
     message: str
+    availability: str = "available"  # available | degraded | unavailable | not_configured
 
 
 class HealthResponse(BaseModel):
@@ -65,9 +66,24 @@ def check_weaviate_health() -> tuple[bool, int, str]:
 
 
 def check_storage_health() -> tuple[bool, int, str]:
-    """Checks that the document storage directory is accessible and writeable."""
+    """Checks that the configured document storage backend is accessible and writeable."""
     start = time.perf_counter()
     try:
+        if settings.STORAGE_MODE == "object_storage":
+            from backend.documents.storage import (
+                ObjectStorageProvider,
+                is_object_storage_configured,
+            )
+
+            if not is_object_storage_configured():
+                return (
+                    False,
+                    0,
+                    "Durable object storage is not configured (missing OBJECT_STORAGE_* credentials).",
+                )
+            provider = ObjectStorageProvider()
+            return provider.check_health()
+
         storage_dir = settings.storage_path
         if settings.is_production and settings.STORAGE_MODE == "persistent":
             persistent_root = Path("/var/data").resolve()
@@ -99,8 +115,8 @@ def check_storage_health() -> tuple[bool, int, str]:
                 False,
                 latency_ms,
                 "Ephemeral document storage is active (not durable across restarts). "
-                "Attach a persistent disk, or set EPHEMERAL_STORAGE_ACKNOWLEDGED=true only for a "
-                "zero-cost demo.",
+                "Attach a persistent disk, configure OBJECT_STORAGE_*, or set "
+                "EPHEMERAL_STORAGE_ACKNOWLEDGED=true only for a zero-cost demo.",
             )
 
         if settings.is_production:
@@ -109,6 +125,13 @@ def check_storage_health() -> tuple[bool, int, str]:
     except Exception as exc:
         latency_ms = int((time.perf_counter() - start) * 1000)
         return False, latency_ms, f"Storage write check failed: {str(exc)[:80]}"
+
+
+def check_ocr_health() -> tuple[bool, int, str]:
+    """Probes Tesseract OCR binary availability without altering system state."""
+    from backend.ingestion.ocr import get_ocr_health
+
+    return get_ocr_health()
 
 
 _last_llm_check_time = 0.0
@@ -174,34 +197,69 @@ def get_health(response: Response) -> HealthResponse:
     db_ok, db_lat, db_msg = check_database_connection()
     weaviate_ok, weaviate_lat, weaviate_msg = check_weaviate_health()
     st_ok, st_lat, st_msg = check_storage_health()
+    ocr_ok, ocr_lat, ocr_msg = check_ocr_health()
     llm_ok, llm_lat, llm_msg = check_llm_health()
     iq_ok, iq_lat, iq_msg = check_ingestion_queue_health()
 
+    if not st_ok:
+        st_avail = "not_configured" if "not configured" in st_msg.lower() else "unavailable"
+    elif settings.is_production and settings.STORAGE_MODE == "ephemeral":
+        st_avail = "degraded"
+    else:
+        st_avail = "available"
+
+    llm_avail = (
+        "available"
+        if llm_ok
+        else ("not_configured" if "not configured" in llm_msg.lower() else "unavailable")
+    )
+
     components = {
+        "api": ComponentHealth(
+            status="UP",
+            latency_ms=0,
+            message=f"{settings.PROJECT_NAME} v{settings.VERSION} responding",
+            availability="available",
+        ),
         "database": ComponentHealth(
             status="UP" if db_ok else "DOWN",
             latency_ms=db_lat,
             message=db_msg,
+            availability="available" if db_ok else "unavailable",
         ),
         "vector_store": ComponentHealth(
             status="UP" if weaviate_ok else "DOWN",
             latency_ms=weaviate_lat,
             message=weaviate_msg,
+            availability="available" if weaviate_ok else "unavailable",
         ),
         "storage": ComponentHealth(
             status="UP" if st_ok else "DOWN",
             latency_ms=st_lat,
             message=st_msg,
+            availability=st_avail,
+        ),
+        "ocr": ComponentHealth(
+            status="UP" if ocr_ok else "DOWN",
+            latency_ms=ocr_lat,
+            message=ocr_msg,
+            availability="available" if ocr_ok else "unavailable",
         ),
         "llm_provider": ComponentHealth(
             status="UP" if llm_ok else "DOWN",
             latency_ms=llm_lat,
             message=llm_msg,
+            availability=llm_avail,
         ),
         "ingestion_queue": ComponentHealth(
             status="UP" if iq_ok else "DOWN",
             latency_ms=iq_lat,
             message=iq_msg,
+            availability=(
+                "degraded"
+                if iq_ok and "dead-lettered" in iq_msg
+                else ("available" if iq_ok else "unavailable")
+            ),
         ),
     }
 
@@ -235,15 +293,26 @@ def get_liveness() -> dict[str, str]:
 @router.get("/release")
 def get_release_info() -> dict[str, str | bool]:
     """Safe release-identity endpoint exposing non-secret build metadata and active backends."""
+    from backend.documents.storage import is_object_storage_configured
     from backend.ingestion.ocr import is_tesseract_available
 
     db_backend = "sqlite" if settings.DATABASE_URL.lower().startswith("sqlite") else "postgresql"
+    durable_storage = settings.STORAGE_MODE == "persistent" or (
+        settings.STORAGE_MODE == "object_storage" and is_object_storage_configured()
+    )
+    storage_provider = (
+        settings.OBJECT_STORAGE_PROVIDER
+        if settings.STORAGE_MODE == "object_storage"
+        else ("persistent_disk" if settings.STORAGE_MODE == "persistent" else "ephemeral_local")
+    )
     return {
         "version": settings.VERSION,
         "environment": settings.ENVIRONMENT,
         "git_commit_sha": settings.GIT_COMMIT_SHA or os.getenv("RENDER_GIT_COMMIT", "unknown"),
         "database_backend": db_backend,
         "storage_mode": settings.STORAGE_MODE,
+        "storage_provider": storage_provider,
+        "durable_storage_configured": durable_storage,
         "llm_provider": settings.LLM_PROVIDER,
         "llm_model": settings.GEMINI_MODEL if settings.LLM_PROVIDER == "gemini" else settings.OLLAMA_MODEL,
         "ocr_tesseract_available": is_tesseract_available(),

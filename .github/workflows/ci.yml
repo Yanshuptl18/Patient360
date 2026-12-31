@@ -106,3 +106,16 @@ jobs:
           python3 -m json.tool frontend/vercel.json > /dev/null
           docker compose -f deployment/docker-compose.yml config --quiet
           docker compose -f deployment/docker-compose.prod.yml config --quiet
+
+      - name: Verify Backend Docker Image Builds With Tesseract OCR
+        run: |
+          docker build -f deployment/docker/backend.Dockerfile -t patient360-backend:ci .
+          docker run --rm --entrypoint tesseract patient360-backend:ci --version
+
+      - name: Verify Repository Secret Hygiene
+        run: |
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$'; then
+            echo "ERROR: Real .env file is tracked in git."
+            exit 1
+          fi
+          echo "Secret hygiene check passed."

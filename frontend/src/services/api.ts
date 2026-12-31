@@ -23,6 +23,8 @@ import {
   StudyComparisonMatrix,
   DossierExportResponse,
   EvaluationRun,
+  AutomatedEvaluationReport,
+  CorpusTier,
   HealthResponse,
   VectorStatsResponse,
   VectorSearchResultItem,
@@ -502,6 +504,11 @@ export const api = {
     },
     getRun(runId: string): Promise<EvaluationRun> {
       return apiRequest<EvaluationRun>(`/api/v1/evaluation/runs/${runId}`);
+    },
+    getAutoReports(corpusTier?: CorpusTier, limit: number = 20): Promise<AutomatedEvaluationReport[]> {
+      const params = new URLSearchParams({ limit: String(limit) });
+      if (corpusTier) params.append('corpus_tier', corpusTier);
+      return apiRequest<AutomatedEvaluationReport[]>(`/api/v1/evaluation/reports?${params.toString()}`);
     },
   },
 
